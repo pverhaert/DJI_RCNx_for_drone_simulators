@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DJI Controller Gamepad Visualizer</title>
+    <!-- Custom DJI Drone SVG Favicon -->
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='16' fill='%231e293b'/%3E%3Crect x='14' y='10' width='4' height='12' rx='2' fill='%23f1f5f9'/%3E%3Cline x1='8' y1='8' x2='24' y2='24' stroke='%23f1f5f9' stroke-width='2' stroke-linecap='round'/%3E%3Cline x1='24' y1='8' x2='8' y2='24' stroke='%23f1f5f9' stroke-width='2' stroke-linecap='round'/%3E%3Ccircle cx='8' cy='8' r='2.5' fill='%2364748b'/%3E%3Ccircle cx='24' cy='8' r='2.5' fill='%2364748b'/%3E%3Ccircle cx='8' cy='24' r='2.5' fill='%2364748b'/%3E%3Ccircle cx='24' cy='24' r='2.5' fill='%2364748b'/%3E%3Ccircle cx='16' cy='12' r='1.5' fill='%23ef4444'/%3E%3C/svg%3E">
+    <!-- Outfit Font -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <!-- Extracted Stylesheets -->
+    <link rel="stylesheet" href="/css/variables.css">
+    <link rel="stylesheet" href="/css/dashboard.css">
+</head>
+<body>
+    <header>
+        <div class="logo-area">
+            <i data-lucide="gamepad-2" class="header-icon"></i>
+            <h1>DJI Controller Gamepad Visualizer</h1>
+        </div>
+        <nav>
+            <a href="/" class="active">
+                <i data-lucide="activity" class="nav-icon"></i> Telemetry Dashboard
+            </a>
+            <a href="/mini">
+                <i data-lucide="compass" class="nav-icon"></i> DJI Mini GPS Sim
+            </a>
+        </nav>
+    </header>
+
+    <div class="dashboard">
+        <!-- Telemetry diagnostics introduction header -->
+        <div class="dashboard-header">
+            <div class="title-row">
+                <h2>Telemetry Diagnostics</h2>
+                <div class="status-card" id="status-card">
+                    <div class="status-dot" id="status-dot"></div>
+                    <span class="status-text" id="status-text">Awaiting Gamepad Connection...</span>
+                </div>
+            </div>
+            <p>Real-time telemetry diagnostics and exponential axis curve configurations for virtual gamepad emulations.</p>
+        </div>
+
+        <!-- Main Workspace Area -->
+        <div class="workspace-grid">
+            <!-- Left Panel: Joystick Visualizers -->
+            <div class="panel controller-view">
+                <!-- Disconnected State Guide -->
+                <div class="overlay active" id="disconnected-overlay">
+                    <i data-lucide="wifi-off" class="overlay-icon"></i>
+                    <h2>No Active Gamepad Detected</h2>
+                    <ol>
+                        <li>Click anywhere inside this browser window to focus the page (Chrome requires user focus).</li>
+                        <li>Ensure your Node.js feeder server is running (<code>npm start</code>) and successfully showing stick telemetry inputs.</li>
+                        <li>Move the sticks, roll the camera dial, or press any key in the Node.js terminal to send an initial emulated button press.</li>
+                    </ol>
+                    <!-- Browser Gamepad Warning -->
+                    <div id="browser-warning" class="info-box warning" style="display: none; margin-top: 0.5rem;">
+                        <i data-lucide="alert-triangle" class="warning-icon"></i>
+                        <div>
+                            <strong>Browser Gamepad Restriction:</strong> Chromium-based browsers (Chrome, Edge, Brave, etc.) can sometimes block virtual gamepads due to background extension conflicts (e.g., password managers, ad blockers, or security shields). If telemetry is stuck, try opening this page in an <strong>Incognito or Private window</strong> (which disables extensions by default).
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Connected Telemetry Panel -->
+                <div id="connected-telemetry" class="connected-telemetry">
+                    <div class="sticks-container" id="sticks-container">
+                        <!-- Left Stick (Yaw/Throttle) -->
+                        <div class="stick-arena">
+                            <span class="stick-label" id="left-stick-label">Left Stick</span>
+                            <div class="stick-circle">
+                                <div class="stick-crosshair-h"></div>
+                                <div class="stick-crosshair-v"></div>
+                                <div class="stick-vector" id="left-stick-vector"></div>
+                                <div class="stick-cap" id="left-stick-cap"></div>
+                            </div>
+                            <span class="stick-values" id="left-stick-vals">X: 0.00, Y: 0.00</span>
+                            
+                            <!-- Left Stick Expo Curves Canvas -->
+                            <div class="curves-preview">
+                                <span>Left Stick Curves (X / Y)</span>
+                                <canvas id="left-stick-canvas" width="160" height="160"></canvas>
+                            </div>
+                        </div>
+
+                        <!-- Right Stick (Roll/Pitch) -->
+                        <div class="stick-arena">
+                            <span class="stick-label" id="right-stick-label">Right Stick</span>
+                            <div class="stick-circle">
+                                <div class="stick-crosshair-h"></div>
+                                <div class="stick-crosshair-v"></div>
+                                <div class="stick-vector" id="right-stick-vector"></div>
+                                <div class="stick-cap" id="right-stick-cap"></div>
+                            </div>
+                            <span class="stick-values" id="right-stick-vals">X: 0.00, Y: 0.00</span>
+                            
+                            <!-- Right Stick Expo Curves Canvas -->
+                            <div class="curves-preview">
+                                <span>Right Stick Curves (X / Y)</span>
+                                <canvas id="right-stick-canvas" width="160" height="160"></canvas>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Live Telemetry Row: Gimbal Dial & Buttons -->
+                    <div class="telemetry-row">
+                        <!-- Camera Dial (Gimbal) -->
+                        <div class="telemetry-card">
+                            <h3 class="section-title">
+                                <i data-lucide="video" class="section-icon"></i> Camera Dial (Gimbal)
+                            </h3>
+                            <div class="dial-container">
+                                <div class="dial-label-info">
+                                    <span class="dial-name">Camera Tilt Wheel</span>
+                                    <span class="dial-desc">Maps to Left/Right triggers</span>
+                                </div>
+                                <div class="dial-visual">
+                                    <div class="dial-fill" id="dial-fill"></div>
+                                </div>
+                                <span class="dial-value" id="dial-val">0.00</span>
+                            </div>
+                        </div>
+
+                        <!-- Button Registers -->
+                        <div class="telemetry-card">
+                            <h3 class="section-title">
+                                <i data-lucide="cpu" class="section-icon"></i> Button Registers
+                            </h3>
+                            <div class="buttons-panel">
+                                <div class="btn-indicator btn-A" id="btn-0">A</div>
+                                <div class="btn-indicator btn-B" id="btn-1">B</div>
+                                <div class="btn-indicator btn-X" id="btn-2">X</div>
+                                <div class="btn-indicator btn-Y" id="btn-3">Y</div>
+                                <div class="btn-indicator btn-other" id="btn-4">LB</div>
+                                <div class="btn-indicator btn-other" id="btn-5">RB</div>
+                                <div class="btn-indicator btn-other" id="btn-6">LT</div>
+                                <div class="btn-indicator btn-other" id="btn-7">RT</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Right Panel: Tuning & Config -->
+            <div class="panel tuning-panel">
+                <div class="settings-form">
+                    <h3 class="section-title main-settings-title">
+                        <i data-lucide="sliders" class="section-icon"></i> Flight Settings Config
+                    </h3>
+
+                    <!-- Settings Accordion Section -->
+                    <div class="accordion-container">
+                        
+                        <!-- Accordion 1: Layout & Modes -->
+                        <details class="settings-group" name="settings-accordion" open>
+                            <summary>
+                                <span class="summary-title">
+                                    <i data-lucide="layout" class="summary-icon"></i> Layout & General
+                                </span>
+                                <i data-lucide="chevron-down" class="accordion-chevron"></i>
+                            </summary>
+                            <div class="group-content">
+                                <div class="setting-row">
+                                    <div class="tooltip-container">
+                                        <label for="stick-mode-select">Stick Layout Mode</label>
+                                        <span class="help-icon">
+                                            <i data-lucide="help-circle"></i>
+                                            <span class="tooltip-text">Swaps layout controls. Mode 2 puts Throttle/Yaw left and Pitch/Roll right. Mode 1 puts Pitch/Yaw left and Throttle/Roll right.</span>
+                                        </span>
+                                    </div>
+                                    <select id="stick-mode-select">
+                                        <option value="2">Mode 2 (Standard)</option>
+                                        <option value="1">Mode 1</option>
+                                    </select>
+                                </div>
+
+                                <div class="setting-row">
+                                    <div class="tooltip-container">
+                                        <label for="toggle-key-input">Cine Toggle Key</label>
+                                        <span class="help-icon">
+                                            <i data-lucide="help-circle"></i>
+                                            <span class="tooltip-text">Keyboard key pressed inside the terminal console window to toggle Slow Mode on/off. E.g. 'space' or 'c'.</span>
+                                        </span>
+                                    </div>
+                                    <input type="text" id="toggle-key-input" value="space">
+                                </div>
+
+                                <div class="setting-row">
+                                    <div class="tooltip-container">
+                                        <label for="audio-alerts-select">Audio Alerts</label>
+                                        <span class="help-icon">
+                                            <i data-lucide="help-circle"></i>
+                                            <span class="tooltip-text">Play a system beep when speed mode is toggled (low beep for Cine, high beep for Normal/Sport). Helpful for VR headsets.</span>
+                                        </span>
+                                    </div>
+                                    <select id="audio-alerts-select">
+                                        <option value="1">Enabled</option>
+                                        <option value="0">Disabled</option>
+                                    </select>
+                                </div>
+                            </div>
+                        </details>
+
+                        <!-- Accordion 2: Calibration & Limits -->
+                        <details class="settings-group" name="settings-accordion">
+                            <summary>
+                                <span class="summary-title">
+                                    <i data-lucide="sliders-horizontal" class="summary-icon"></i> Calibration & Limits
+                                </span>
+                                <i data-lucide="chevron-down" class="accordion-chevron"></i>
+                            </summary>
+                            <div class="group-content">
+                                <div class="slider-field">
+                                    <div class="slider-header">
+                                        <div class="tooltip-container">
+                                            <label for="deadzone-range">Stick Deadzone (Raw)</label>
+                                            <span class="help-icon">
+                                                <i data-lucide="help-circle"></i>
+                                                <span class="tooltip-text">Filters physical sensor noise around stick centers. Values outside this raw range are registered as zero output.</span>
+                                            </span>
+                                        </div>
+                                        <span id="deadzone-val" class="field-val">15</span>
+                                    </div>
+                                    <input type="range" id="deadzone-range" min="0" max="50" step="1" value="15">
+                                </div>
+
+                                <div class="slider-field">
+                                    <div class="slider-header">
+                                        <div class="tooltip-container">
+                                            <label for="smoothing-range">Stick Jitter Smoothing</label>
+                                            <span class="help-icon">
+                                                <i data-lucide="help-circle"></i>
+                                                <span class="tooltip-text">Exponential filter that eliminates micro-stutters. Higher values make motions buttery but add slight delay.</span>
+                                            </span>
+                                        </div>
+                                        <span id="smoothing-val" class="field-val">Disabled</span>
+                                    </div>
+                                    <input type="range" id="smoothing-range" min="0.0" max="0.9" step="0.05" value="0.0">
+                                </div>
+
+                                <div class="slider-field">
+                                    <div class="slider-header">
+                                        <div class="tooltip-container">
+                                            <label for="slowscale-range">Cine Speed Scale</label>
+                                            <span class="help-icon">
+                                                <i data-lucide="help-circle"></i>
+                                                <span class="tooltip-text">Stick deflection sensitivity multiplier when Slow Mode is toggled (e.g. limit to 50% max speed for cinematic captures).</span>
+                                            </span>
+                                        </div>
+                                        <span id="slowscale-val" class="field-val">50%</span>
+                                    </div>
+                                    <input type="range" id="slowscale-range" min="0.1" max="1.0" step="0.05" value="0.5">
+                                </div>
+                            </div>
+                        </details>
+
+                        <!-- Accordion 3: Exponential Response Curves -->
+                        <details class="settings-group" name="settings-accordion">
+                            <summary>
+                                <span class="summary-title">
+                                    <i data-lucide="trending-up" class="summary-icon"></i> Exponential Tuning
+                                </span>
+                                <i data-lucide="chevron-down" class="accordion-chevron"></i>
+                            </summary>
+                            <div class="group-content">
+                                <!-- Left Stick Expo Sliders -->
+                                <div class="expo-card-container">
+                                    <span class="expo-card-header">
+                                        <span>Left Stick Expo</span>
+                                        <span class="axes-legend">Cyan: X, Green: Y</span>
+                                    </span>
+                                    
+                                    <div class="slider-field">
+                                        <div class="slider-header">
+                                            <div class="tooltip-container">
+                                                <label for="expo-lx-range" style="color: var(--accent-cyan);">Yaw (X-Axis) Expo</label>
+                                                <span class="help-icon">
+                                                    <i data-lucide="help-circle"></i>
+                                                    <span class="tooltip-text">Curve factor for Left Stick X. Softens yaw sensitivity near the center for steady panning.</span>
+                                                </span>
+                                            </div>
+                                            <span id="expo-lx-val" class="field-val-cyan">0.40</span>
+                                        </div>
+                                        <input type="range" id="expo-lx-range" min="0.0" max="1.0" step="0.05" value="0.4">
+                                    </div>
+
+                                    <div class="slider-field">
+                                        <div class="slider-header">
+                                            <div class="tooltip-container">
+                                                <label for="expo-ly-range" style="color: var(--accent-green);">Throttle/Pitch (Y-Axis) Expo</label>
+                                                <span class="help-icon">
+                                                    <i data-lucide="help-circle"></i>
+                                                    <span class="tooltip-text">Curve factor for Left Stick Y. Softens throttle responses for precision height holds.</span>
+                                                </span>
+                                            </div>
+                                            <span id="expo-ly-val" class="field-val-green">0.40</span>
+                                        </div>
+                                        <input type="range" id="expo-ly-range" min="0.0" max="1.0" step="0.05" value="0.4">
+                                    </div>
+                                </div>
+
+                                <!-- Right Stick Expo Sliders -->
+                                <div class="expo-card-container">
+                                    <span class="expo-card-header">
+                                        <span>Right Stick Expo</span>
+                                        <span class="axes-legend">Cyan: X, Green: Y</span>
+                                    </span>
+                                    
+                                    <div class="slider-field">
+                                        <div class="slider-header">
+                                            <div class="tooltip-container">
+                                                <label for="expo-rx-range" style="color: var(--accent-cyan);">Roll (X-Axis) Expo</label>
+                                                <span class="help-icon">
+                                                    <i data-lucide="help-circle"></i>
+                                                    <span class="tooltip-text">Curve factor for Right Stick X. Softens roll sensitivity near center for smooth turns.</span>
+                                                </span>
+                                            </div>
+                                            <span id="expo-rx-val" class="field-val-cyan">0.40</span>
+                                        </div>
+                                        <input type="range" id="expo-rx-range" min="0.0" max="1.0" step="0.05" value="0.4">
+                                    </div>
+
+                                    <div class="slider-field">
+                                        <div class="slider-header">
+                                            <div class="tooltip-container">
+                                                <label for="expo-ry-range" style="color: var(--accent-green);">Pitch/Throttle (Y-Axis) Expo</label>
+                                                <span class="help-icon">
+                                                    <i data-lucide="help-circle"></i>
+                                                    <span class="tooltip-text">Curve factor for Right Stick Y. Softens pitch responses for stable cruising speed.</span>
+                                                </span>
+                                            </div>
+                                            <span id="expo-ry-val" class="field-val-green">0.40</span>
+                                        </div>
+                                        <input type="range" id="expo-ry-range" min="0.0" max="1.0" step="0.05" value="0.4">
+                                    </div>
+                                </div>
+                            </div>
+                        </details>
+                    </div>
+
+                    <button id="save-config-btn" class="action-btn">
+                        <i data-lucide="save" class="btn-icon"></i> Apply & Save Config
+                    </button>
+                    <div id="save-status"></div>
+                </div>
+
+                <div class="info-box sync-info">
+                    <i data-lucide="info" class="info-icon"></i>
+                    <div>
+                        <strong>About Config Sync:</strong> Changes saved here rewrite the <code>.env</code> file dynamically and update the active Node.js emulation variables in-memory immediately.
+                    </div>
+                </div>
+
+                <div class="info-box" style="margin-top: 0.5rem;">
+                    <i data-lucide="gamepad-2" class="info-icon"></i>
+                    <div>
+                        <strong>Controller Limitations:</strong> Only the two physical joysticks and the Camera Control Dial on your DJI controller are functional. The remaining simulated Xbox controller buttons cannot be triggered.
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Lucide Icons Library -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- Extracted Javascript Script -->
+    <script src="/js/dashboard.js"></script>
+</body>
+</html>

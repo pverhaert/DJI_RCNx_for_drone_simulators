@@ -1,0 +1,2315 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DJI Mini GPS Flight Simulator</title>
+    <!-- Custom DJI Drone SVG Favicon -->
+    <link rel="icon" type="image/svg+xml"
+        href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='16' fill='%231e293b'/%3E%3Crect x='14' y='10' width='4' height='12' rx='2' fill='%23f1f5f9'/%3E%3Cline x1='8' y1='8' x2='24' y2='24' stroke='%23f1f5f9' stroke-width='2' stroke-linecap='round'/%3E%3Cline x1='24' y1='8' x2='8' y2='24' stroke='%23f1f5f9' stroke-width='2' stroke-linecap='round'/%3E%3Ccircle cx='8' cy='8' r='2.5' fill='%2364748b'/%3E%3Ccircle cx='24' cy='8' r='2.5' fill='%2364748b'/%3E%3Ccircle cx='8' cy='24' r='2.5' fill='%2364748b'/%3E%3Ccircle cx='24' cy='24' r='2.5' fill='%2364748b'/%3E%3Ccircle cx='16' cy='12' r='1.5' fill='%23ef4444'/%3E%3C/svg%3E">
+    <!-- Outfit Font -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;800&display=swap" rel="stylesheet">
+    <!-- Extracted Stylesheets -->
+    <link rel="stylesheet" href="/css/variables.css">
+    <link rel="stylesheet" href="/css/simulator.css">
+    <style>
+        /* ── Dual-camera canvas layout ── */
+        .canvas-area {
+            position: relative;
+        }
+
+        /* Main canvas fills the entire canvas-area (pilot ground view) */
+        #simulator-canvas {
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+
+        /* PiP drone camera — bottom-right corner overlay */
+        .pip-wrapper {
+            position: absolute;
+            bottom: 56px;
+            /* above the HUD bottom bar */
+            right: 16px;
+            width: 28%;
+            max-width: 380px;
+            min-width: 200px;
+            aspect-ratio: 16 / 9;
+            border-radius: 10px;
+            overflow: hidden;
+            border: 2px solid rgba(16, 185, 129, 0.6);
+            box-shadow:
+                0 0 0 1px rgba(0, 0, 0, 0.6),
+                0 8px 24px rgba(0, 0, 0, 0.7);
+            z-index: 4;
+            cursor: pointer;
+        }
+
+        #drone-cam-canvas {
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+
+        /* PiP label badge */
+        .pip-label {
+            position: absolute;
+            top: 6px;
+            left: 8px;
+            font-size: 0.65rem;
+            font-weight: 700;
+            font-family: monospace;
+            color: rgba(16, 185, 129, 0.9);
+            text-shadow: 0 0 6px rgba(16, 185, 129, 0.5);
+            letter-spacing: 0.08em;
+            pointer-events: none;
+            z-index: 5;
+        }
+
+        /* Pilot-cam ground label in top-left of main view */
+        .pilot-cam-label {
+            position: absolute;
+            top: 56px;
+            /* below the HUD top bar */
+            left: 16px;
+            font-size: 0.65rem;
+            font-weight: 700;
+            font-family: monospace;
+            color: rgba(6, 182, 212, 0.8);
+            text-shadow: 0 0 6px rgba(6, 182, 212, 0.4);
+            letter-spacing: 0.08em;
+            pointer-events: none;
+            z-index: 4;
+        }
+
+        /* Resize handle dot on PiP (visual only) */
+        .pip-wrapper::after {
+            content: '↡';
+            position: absolute;
+            bottom: 4px;
+            right: 6px;
+            font-size: 0.7rem;
+            color: rgba(255, 255, 255, 0.25);
+            pointer-events: none;
+        }
+
+        /* Swap button inside PiP */
+        .pip-swap-btn {
+            position: absolute;
+            bottom: 0.5rem;
+            right: 0.5rem;
+            display: flex;
+            align-items: center;
+            gap: 0.3rem;
+            padding: 0.3rem 0.55rem;
+            font-size: 0.7rem;
+            font-weight: 700;
+            letter-spacing: 0.03em;
+            font-family: 'Outfit', sans-serif;
+            color: #fff;
+            background: rgba(16, 185, 129, 0.2);
+            backdrop-filter: blur(6px);
+            border: 1px solid rgba(16, 185, 129, 0.5);
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.15s ease;
+            z-index: 6;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+        }
+
+        .pip-swap-btn svg {
+            width: 13px;
+            height: 13px;
+            flex-shrink: 0;
+        }
+
+        .pip-swap-btn:hover {
+            background: rgba(16, 185, 129, 0.45);
+            border-color: #10b981;
+            transform: translateY(-1px);
+            box-shadow: 0 4px 12px rgba(16, 185, 129, 0.3);
+        }
+
+        .pip-swap-btn:active {
+            transform: scale(0.96);
+        }
+
+
+        /* ── Fullscreen mode ── */
+        .sim-container.fullscreen {
+            grid-template-columns: 0 1fr;
+        }
+
+        .sim-container.fullscreen .sidebar {
+            width: 0;
+            padding: 0;
+            overflow: hidden;
+            border-right: none;
+            opacity: 0;
+            pointer-events: none;
+        }
+
+        .sim-container {
+            transition: grid-template-columns 0.3s ease;
+        }
+
+        .sidebar {
+            transition: width 0.3s ease, padding 0.3s ease, opacity 0.25s ease;
+        }
+
+        /* Fullscreen & Randomize buttons in nav */
+        .nav-action-btn {
+            display: flex;
+            align-items: center;
+            gap: 0.35rem;
+            color: var(--text-muted);
+            font-weight: 600;
+            text-decoration: none;
+            padding: 0.4rem 0.8rem;
+            border-radius: 8px;
+            font-size: 0.85rem;
+            font-family: 'Outfit', sans-serif;
+            background: rgba(22, 28, 45, 0.6);
+            border: 1px solid rgba(255, 255, 255, 0.07);
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        .nav-action-btn:hover {
+            color: var(--text-main);
+            background: rgba(255, 255, 255, 0.06);
+            border-color: rgba(255, 255, 255, 0.12);
+        }
+
+        .nav-action-btn.accent {
+            color: #fff;
+            background: rgba(239, 68, 68, 0.15);
+            border-color: rgba(239, 68, 68, 0.35);
+        }
+
+        .nav-action-btn.accent:hover {
+            background: rgba(239, 68, 68, 0.28);
+            border-color: rgba(239, 68, 68, 0.6);
+        }
+
+        .nav-action-btn svg {
+            width: 15px;
+            height: 15px;
+            flex-shrink: 0;
+        }
+
+        /* ── DJI Minimap Radar ── */
+        .minimap-radar {
+            position: absolute;
+            bottom: 30px;
+            left: 16px;
+            width: 110px;
+            height: 110px;
+            border-radius: 50%;
+            background: rgba(15, 23, 42, 0.7);
+            border: 1.5px solid rgba(255, 255, 255, 0.12);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55);
+            z-index: 5;
+            pointer-events: none;
+        }
+
+        .minimap-svg {
+            width: 100%;
+            height: 100%;
+            overflow: visible;
+        }
+
+        .minimap-distance {
+            position: absolute;
+            top: -22px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 0.72rem;
+            font-weight: 700;
+            color: #fff;
+            background: rgba(15, 23, 42, 0.85);
+            padding: 2.5px 7px;
+            border-radius: 5px;
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            font-family: 'Outfit', sans-serif;
+            white-space: nowrap;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.4);
+        }
+
+        /* ── DJI 4-Direction Radar HUD ── */
+        .dji-radar-hud {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 5;
+        }
+
+        .dji-radar-sector {
+            position: absolute;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            opacity: 0;
+            transition: opacity 0.25s ease;
+        }
+
+        .dji-radar-sector.active {
+            opacity: 1;
+        }
+
+        .dji-radar-sector.front {
+            top: 60px;
+            left: 50%;
+            transform: translateX(-50%);
+            flex-direction: column;
+            width: 280px;
+            height: 70px;
+        }
+
+        .dji-radar-sector.back {
+            bottom: 60px;
+            left: 50%;
+            transform: translateX(-50%);
+            flex-direction: column;
+            width: 280px;
+            height: 70px;
+        }
+
+        .dji-radar-sector.left {
+            left: 20px;
+            top: 50%;
+            transform: translateY(-50%);
+            flex-direction: row;
+            width: 70px;
+            height: 280px;
+        }
+
+        .dji-radar-sector.right {
+            right: 20px;
+            top: 50%;
+            transform: translateY(-50%);
+            flex-direction: row;
+            width: 70px;
+            height: 280px;
+        }
+
+        .dji-radar-svg {
+            width: 100%;
+            height: 100%;
+            overflow: visible;
+        }
+
+        .radar-arch-bg {
+            fill: none;
+            stroke: rgba(255, 255, 255, 0.08);
+            stroke-width: 5;
+            stroke-linecap: round;
+        }
+
+        .radar-arch-fill {
+            fill: none;
+            stroke: none;
+            stroke-dasharray: none;
+            stroke-width: 5.5;
+            stroke-linecap: round;
+            transition: stroke 0.15s ease, filter 0.15s ease;
+        }
+
+        .radar-arch-fill.green {
+            stroke: var(--accent-green);
+            filter: drop-shadow(0 0 5px var(--accent-green));
+        }
+
+        .radar-arch-fill.yellow {
+            stroke: var(--accent-yellow);
+            filter: drop-shadow(0 0 5px var(--accent-yellow));
+        }
+
+        .radar-arch-fill.red {
+            stroke: var(--accent-red);
+            filter: drop-shadow(0 0 8px var(--accent-red));
+        }
+
+        .dji-radar-label {
+            font-size: 0.95rem;
+            font-weight: 800;
+            font-family: 'Outfit', monospace;
+            padding: 2px 8px;
+            border-radius: 4px;
+            background: rgba(0, 0, 0, 0.65);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            color: #fff;
+            letter-spacing: 0.02em;
+            text-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+            z-index: 10;
+        }
+
+        .dji-radar-label.green {
+            color: var(--accent-green);
+        }
+
+        .dji-radar-label.yellow {
+            color: var(--accent-yellow);
+        }
+
+        .dji-radar-label.red {
+            color: var(--accent-red);
+            animation: radar-pulse 0.4s infinite alternate;
+        }
+
+        @keyframes radar-pulse {
+            0% {
+                transform: scale(0.95);
+                opacity: 0.8;
+            }
+
+            100% {
+                transform: scale(1.05);
+                opacity: 1;
+            }
+        }
+
+        .telemetry-rth-blink {
+            animation: rth-blink 0.6s infinite alternate;
+        }
+
+        @keyframes rth-blink {
+            0% {
+                opacity: 0.4;
+            }
+
+            100% {
+                opacity: 1.0;
+            }
+        }
+
+        /* ── Obstacle Avoidance Auto-Brake Flash Overlay ── */
+        .autobrake-overlay {
+            position: absolute;
+            inset: 0;
+            background: rgba(239, 68, 68, 0.25);
+            border: 4px solid var(--accent-red);
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            color: #fff;
+            font-family: 'Outfit', sans-serif;
+            font-size: 1.6rem;
+            font-weight: 800;
+            text-shadow: 0 2px 8px rgba(0, 0, 0, 0.8);
+            z-index: 7;
+            pointer-events: none;
+            animation: autobrake-flash 0.25s infinite alternate;
+        }
+        @keyframes autobrake-flash {
+            0% {
+                background: rgba(239, 68, 68, 0.12);
+                border-color: rgba(239, 68, 68, 0.5);
+            }
+            100% {
+                background: rgba(239, 68, 68, 0.32);
+                border-color: var(--accent-red);
+            }
+        }
+
+        /* ── Landing HUD overlays ── */
+        .landing-hud {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 3;
+            box-sizing: border-box;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .landing-hud-svg {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+        }
+
+        .landing-telemetry {
+            position: absolute;
+            top: 76px;
+            right: 16px;
+            font-size: 0.85rem;
+            font-weight: 800;
+            font-family: monospace;
+            color: var(--accent-green);
+            background: rgba(0, 0, 0, 0.65);
+            backdrop-filter: blur(4px);
+            padding: 4px 10px;
+            border-radius: 6px;
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+            z-index: 4;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+        }
+
+        .landing-telemetry.pip {
+            top: unset;
+            bottom: 4px;
+            left: 50%;
+            right: unset;
+            transform: translateX(-50%);
+            font-size: 0.55rem;
+            padding: 2px 6px;
+            border-radius: 4px;
+            flex-direction: row;
+            gap: 6px;
+            background: rgba(0, 0, 0, 0.8);
+            white-space: nowrap;
+        }
+
+        /* ── Sidebar Redesign ── */
+        .sim-container {
+            grid-template-columns: 64px 1fr;
+            transition: grid-template-columns 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        .sim-container.fullscreen {
+            grid-template-columns: 0 1fr;
+        }
+
+        .sidebar {
+            background: #1a1d26;
+            border-right: 1px solid rgba(255, 255, 255, 0.08);
+            padding: 1rem 0;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            align-items: center;
+            overflow: visible;
+            z-index: 9;
+            width: 64px;
+        }
+
+        /* Compact sidebar for short viewports */
+        @media (max-height: 800px) {
+            .sidebar {
+                padding: 0.5rem 0;
+            }
+            .sidebar-top,
+            .sidebar-bottom {
+                gap: 0.4rem;
+            }
+            .sidebar-btn {
+                width: 36px;
+                height: 36px;
+                border-radius: 9px;
+            }
+            .sidebar-btn svg {
+                width: 16px;
+                height: 16px;
+            }
+        }
+
+        @media (max-height: 640px) {
+            .sidebar {
+                padding: 0.3rem 0;
+            }
+            .sidebar-top,
+            .sidebar-bottom {
+                gap: 0.25rem;
+            }
+            .sidebar-btn {
+                width: 30px;
+                height: 30px;
+                border-radius: 7px;
+            }
+            .sidebar-btn svg {
+                width: 14px;
+                height: 14px;
+            }
+        }
+
+        .sidebar-top,
+        .sidebar-bottom {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 0.75rem;
+            width: 100%;
+        }
+
+        /* Sleek sidebar button style */
+        .sidebar-btn {
+            position: relative;
+            width: 44px;
+            height: 44px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: rgba(255, 255, 255, 0.03);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            border-radius: 12px;
+            color: #94a3b8;
+            cursor: pointer;
+            transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+            padding: 0;
+        }
+
+        .sidebar-btn svg {
+            width: 20px;
+            height: 20px;
+            transition: transform 0.2s ease;
+        }
+
+        .sidebar-btn:hover {
+            background: rgba(6, 182, 212, 0.1);
+            border-color: rgba(6, 182, 212, 0.4);
+            color: #fff;
+            box-shadow: 0 0 12px rgba(6, 182, 212, 0.25);
+        }
+
+        .sidebar-btn:hover svg {
+            transform: scale(1.08);
+        }
+
+        .sidebar-btn:active {
+            transform: scale(0.95);
+        }
+
+        /* Specific accents for action states */
+        .sidebar-btn.active-state {
+            background: rgba(6, 182, 212, 0.18);
+            border-color: rgba(6, 182, 212, 0.6);
+            color: #22d3ee;
+            box-shadow: 0 0 15px rgba(6, 182, 212, 0.3);
+        }
+
+        .sidebar-btn.warning-btn.active-state {
+            background: rgba(245, 158, 11, 0.2);
+            border-color: rgba(245, 158, 11, 0.6);
+            color: #fbbf24;
+            box-shadow: 0 0 15px rgba(245, 158, 11, 0.35);
+        }
+
+        .sidebar-btn.warning-btn:hover {
+            background: rgba(245, 158, 11, 0.15);
+            border-color: rgba(245, 158, 11, 0.5);
+            color: #fbbf24;
+        }
+
+        /* Tooltip styling */
+        .sidebar-btn::after {
+            content: attr(data-tooltip);
+            position: absolute;
+            left: 76px;
+            top: 50%;
+            transform: translateY(-50%) translateX(-8px);
+            background: #0f172a;
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            color: #f1f5f9;
+            font-size: 0.75rem;
+            font-weight: 600;
+            padding: 0.35rem 0.6rem;
+            border-radius: 6px;
+            white-space: nowrap;
+            opacity: 0;
+            pointer-events: none;
+            transition: all 0.15s ease;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+            z-index: 100;
+        }
+
+        .sidebar-btn:hover::after {
+            opacity: 1;
+            transform: translateY(-50%) translateX(0);
+        }
+
+        /* Radar Audio wrapper and flyout panel */
+        .radar-btn-wrapper {
+            position: relative;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .radar-flyout-panel {
+            position: absolute;
+            left: 44px;
+            display: flex;
+            flex-direction: column;
+            align-items: flex-start;
+            gap: 0.35rem;
+            background: rgba(26, 29, 38, 0.95);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            padding: 0.45rem 0.8rem;
+            border-radius: 10px;
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.5);
+            opacity: 0;
+            pointer-events: none;
+            transform: translateX(-8px);
+            transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+            z-index: 100;
+        }
+
+        .radar-btn-wrapper:hover .radar-flyout-panel {
+            opacity: 1;
+            pointer-events: auto;
+            transform: translateX(0);
+        }
+
+        .radar-btn-wrapper:hover #radar-audio-btn::after {
+            opacity: 0 !important;
+            pointer-events: none !important;
+        }
+
+        /* Motor Audio wrapper and flyout panel */
+        .motor-btn-wrapper {
+            position: relative;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .motor-flyout-panel {
+            position: absolute;
+            left: 44px;
+            display: flex;
+            flex-direction: column;
+            align-items: flex-start;
+            gap: 0.35rem;
+            background: rgba(26, 29, 38, 0.95);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            padding: 0.45rem 0.8rem;
+            border-radius: 10px;
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.5);
+            opacity: 0;
+            pointer-events: none;
+            transform: translateX(-8px);
+            transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+            z-index: 100;
+        }
+
+        .motor-btn-wrapper:hover .motor-flyout-panel {
+            opacity: 1;
+            pointer-events: auto;
+            transform: translateX(0);
+        }
+
+        .motor-btn-wrapper:hover #motor-audio-btn::after {
+            opacity: 0 !important;
+            pointer-events: none !important;
+        }
+
+        /* Weather wrapper and flyout panel */
+        .weather-btn-wrapper {
+            position: relative;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .weather-flyout-panel {
+            position: absolute;
+            left: 44px;
+            display: flex;
+            flex-direction: column;
+            align-items: flex-start;
+            gap: 0.4rem;
+            background: rgba(26, 29, 38, 0.95);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            padding: 0.5rem 0.6rem;
+            border-radius: 10px;
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.5);
+            opacity: 0;
+            pointer-events: none;
+            transform: translateX(-8px);
+            transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+            z-index: 100;
+            min-width: 110px;
+        }
+
+        .weather-btn-wrapper:hover .weather-flyout-panel {
+            opacity: 1;
+            pointer-events: auto;
+            transform: translateX(0);
+        }
+
+        .weather-btn-wrapper:hover #weather-btn::after {
+            opacity: 0 !important;
+            pointer-events: none !important;
+        }
+
+        /* Density wrapper and flyout panel */
+        .density-btn-wrapper {
+            position: relative;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .density-flyout-panel {
+            position: absolute;
+            left: 44px;
+            display: flex;
+            flex-direction: column;
+            align-items: flex-start;
+            gap: 0.4rem;
+            background: rgba(26, 29, 38, 0.95);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            padding: 0.5rem 0.6rem;
+            border-radius: 10px;
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.5);
+            opacity: 0;
+            pointer-events: none;
+            transform: translateX(-8px);
+            transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+            z-index: 100;
+            min-width: 130px;
+        }
+
+        .density-btn-wrapper:hover .density-flyout-panel {
+            opacity: 1;
+            pointer-events: auto;
+            transform: translateX(0);
+        }
+
+        .density-btn-wrapper:hover #density-btn::after {
+            opacity: 0 !important;
+            pointer-events: none !important;
+        }
+
+        .density-preset-btn {
+            background: rgba(255, 255, 255, 0.04);
+            border: 1px solid rgba(255, 255, 255, 0.06);
+            color: #94a3b8;
+            font-family: 'Outfit', sans-serif;
+            font-size: 0.75rem;
+            font-weight: 600;
+            padding: 0.35rem 0.55rem;
+            border-radius: 6px;
+            cursor: pointer;
+            text-align: left;
+            transition: all 0.15s ease;
+            white-space: nowrap;
+            width: 100%;
+            display: flex;
+            align-items: center;
+            gap: 0.4rem;
+        }
+
+        .density-preset-btn svg {
+            width: 14px;
+            height: 14px;
+            flex-shrink: 0;
+        }
+
+        .density-preset-btn:hover {
+            background: rgba(6, 182, 212, 0.1);
+            border-color: rgba(6, 182, 212, 0.4);
+            color: #fff;
+        }
+
+        .density-preset-btn.active {
+            background: rgba(6, 182, 212, 0.2);
+            border-color: rgba(6, 182, 212, 0.6);
+            color: #22d3ee;
+        }
+
+        .weather-presets-grid {
+            display: flex;
+            flex-direction: column;
+            gap: 0.25rem;
+            width: 100%;
+        }
+
+        .weather-preset-btn,
+        .obstacle-toggle-btn {
+            background: rgba(255, 255, 255, 0.04);
+            border: 1px solid rgba(255, 255, 255, 0.06);
+            color: #94a3b8;
+            font-family: 'Outfit', sans-serif;
+            font-size: 0.75rem;
+            font-weight: 600;
+            padding: 0.35rem 0.55rem;
+            border-radius: 6px;
+            cursor: pointer;
+            text-align: left;
+            transition: all 0.15s ease;
+            white-space: nowrap;
+            width: 100%;
+        }
+
+        .weather-preset-btn:hover,
+        .obstacle-toggle-btn:hover {
+            background: rgba(6, 182, 212, 0.1);
+            border-color: rgba(6, 182, 212, 0.4);
+            color: #fff;
+        }
+
+        .weather-preset-btn.active,
+        .obstacle-toggle-btn.active {
+            background: rgba(6, 182, 212, 0.2);
+            border-color: rgba(6, 182, 212, 0.6);
+            color: #22d3ee;
+        }
+
+        .flyout-label {
+            font-size: 0.62rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            color: #94a3b8;
+            user-select: none;
+        }
+
+        .flyout-controls {
+            display: flex;
+            align-items: center;
+            gap: 0.6rem;
+            width: 100%;
+        }
+
+        .flyout-mute-btn {
+            background: transparent;
+            border: none;
+            color: #94a3b8;
+            cursor: pointer;
+            padding: 4px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: color 0.15s ease, transform 0.1s ease;
+            width: 24px;
+            height: 24px;
+            border-radius: 6px;
+        }
+
+        .flyout-mute-btn:hover {
+            color: #fff;
+            background: rgba(255, 255, 255, 0.06);
+        }
+
+        .flyout-mute-btn.muted {
+            color: #ef4444;
+        }
+
+        .flyout-mute-btn svg {
+            width: 16px;
+            height: 16px;
+        }
+
+        .flyout-volume-slider {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 80px;
+            height: 4px;
+            background: rgba(255, 255, 255, 0.15);
+            border-radius: 2px;
+            outline: none;
+            cursor: pointer;
+            transition: background 0.15s ease;
+        }
+
+        /* Obstacles wrapper and flyout panel */
+        .obstacles-btn-wrapper {
+            position: relative;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        /* Speed limits wrapper and flyout panel */
+        .speed-btn-wrapper {
+            position: relative;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .speed-flyout-panel {
+            position: absolute;
+            left: 44px;
+            display: flex;
+            flex-direction: column;
+            gap: 0.65rem;
+            background: rgba(26, 29, 38, 0.95);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            padding: 0.75rem 1rem;
+            border-radius: 10px;
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.5);
+            opacity: 0;
+            pointer-events: none;
+            transform: translateX(-8px);
+            transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+            z-index: 100;
+            min-width: 220px;
+        }
+
+        .speed-btn-wrapper:hover .speed-flyout-panel {
+            opacity: 1;
+            pointer-events: auto;
+            transform: translateX(0);
+        }
+
+        .speed-btn-wrapper:hover #speed-btn::after {
+            opacity: 0 !important;
+            pointer-events: none !important;
+        }
+
+        .speed-section {
+            display: flex;
+            flex-direction: column;
+            gap: 0.35rem;
+            width: 100%;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+            padding-bottom: 0.5rem;
+        }
+
+        .speed-section:last-child {
+            border-bottom: none;
+            padding-bottom: 0;
+        }
+
+        .speed-section-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            width: 100%;
+        }
+
+        .speed-section-title {
+            display: flex;
+            align-items: center;
+            gap: 0.4rem;
+            font-size: 0.75rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            color: #22d3ee;
+        }
+
+        .speed-section-title svg {
+            width: 14px;
+            height: 14px;
+            color: #94a3b8;
+        }
+
+        .speed-val {
+            font-size: 0.75rem;
+            font-family: monospace;
+            color: #94a3b8;
+        }
+
+        .speed-slider {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 100%;
+            height: 4px;
+            background: rgba(255, 255, 255, 0.15);
+            border-radius: 2px;
+            outline: none;
+            cursor: pointer;
+            transition: background 0.15s ease;
+        }
+
+        .speed-slider::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            background: #06b6d4;
+            box-shadow: 0 0 8px rgba(6, 182, 212, 0.6);
+            transition: transform 0.1s ease, background 0.15s ease;
+        }
+
+        .speed-slider::-webkit-slider-thumb:hover {
+            transform: scale(1.2);
+            background: #22d3ee;
+        }
+
+        .speed-slider::-moz-range-thumb {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            background: #06b6d4;
+            border: none;
+            box-shadow: 0 0 8px rgba(6, 182, 212, 0.6);
+            transition: transform 0.1s ease, background 0.15s ease;
+            cursor: pointer;
+        }
+
+        .speed-slider::-moz-range-thumb:hover {
+            transform: scale(1.2);
+            background: #22d3ee;
+        }
+
+        .obstacles-flyout-panel {
+            position: absolute;
+            left: 44px;
+            display: flex;
+            flex-direction: column;
+            align-items: flex-start;
+            gap: 0.5rem;
+            background: rgba(26, 29, 38, 0.95);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            padding: 0.65rem 0.8rem;
+            border-radius: 10px;
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.5);
+            opacity: 0;
+            pointer-events: none;
+            transform: translateX(-8px);
+            transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+            z-index: 100;
+            min-width: 175px;
+            max-height: calc(100vh - 120px);
+            overflow-y: auto;
+            scrollbar-width: thin;
+            scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
+        }
+
+        .obstacles-flyout-panel::-webkit-scrollbar {
+            width: 5px;
+        }
+
+        .obstacles-flyout-panel::-webkit-scrollbar-track {
+            background: transparent;
+        }
+
+        .obstacles-flyout-panel::-webkit-scrollbar-thumb {
+            background: rgba(255, 255, 255, 0.2);
+            border-radius: 3px;
+        }
+
+        .obstacles-flyout-panel::-webkit-scrollbar-thumb:hover {
+            background: rgba(255, 255, 255, 0.4);
+        }
+
+        .obstacles-btn-wrapper:hover .obstacles-flyout-panel {
+            opacity: 1;
+            pointer-events: auto;
+            transform: translateX(0);
+        }
+
+        .obstacles-btn-wrapper:hover #obstacles-btn::after {
+            opacity: 0 !important;
+            pointer-events: none !important;
+        }
+
+        .obstacles-list {
+            display: flex;
+            flex-direction: column;
+            gap: 0.45rem;
+            width: 100%;
+        }
+
+        .obstacle-toggle-label {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            font-size: 0.8rem;
+            color: #94a3b8;
+            cursor: pointer;
+            user-select: none;
+            transition: color 0.15s ease;
+        }
+
+        .obstacle-toggle-label:hover {
+            color: #fff;
+        }
+
+        .obstacle-checkbox {
+            accent-color: #06b6d4;
+            cursor: pointer;
+            width: 14px;
+            height: 14px;
+        }
+
+        .flyout-volume-slider::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            background: #06b6d4;
+            box-shadow: 0 0 8px rgba(6, 182, 212, 0.6);
+            transition: transform 0.1s ease, background 0.15s ease;
+        }
+
+        .flyout-volume-slider::-webkit-slider-thumb:hover {
+            transform: scale(1.2);
+            background: #22d3ee;
+        }
+
+        .flyout-volume-slider::-moz-range-thumb {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            background: #06b6d4;
+            border: none;
+            box-shadow: 0 0 8px rgba(6, 182, 212, 0.6);
+            transition: transform 0.1s ease, background 0.15s ease;
+            cursor: pointer;
+        }
+
+        .flyout-volume-slider::-moz-range-thumb:hover {
+            transform: scale(1.2);
+            background: #22d3ee;
+        }
+
+        .flyout-volume-val {
+            font-size: 0.75rem;
+            font-family: monospace;
+            color: #94a3b8;
+            min-width: 28px;
+            text-align: right;
+        }
+
+        /* ── Slide-Out Settings Drawer ── */
+        .settings-drawer {
+            position: fixed;
+            top: 65px;
+            /* height of header */
+            right: -340px;
+            width: 320px;
+            height: calc(100vh - 65px);
+            background: rgba(43, 49, 69, 0.85);
+            backdrop-filter: blur(16px) saturate(180%);
+            -webkit-backdrop-filter: blur(16px) saturate(180%);
+            border-left: 1px solid rgba(255, 255, 255, 0.08);
+            z-index: 10;
+            transition: right 0.35s cubic-bezier(0.4, 0, 0.2, 1);
+            display: flex;
+            flex-direction: column;
+            box-shadow: -8px 0 32px rgba(0, 0, 0, 0.5);
+        }
+
+        .settings-drawer.open {
+            right: 0;
+        }
+
+        .drawer-header {
+            padding: 1.25rem;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .drawer-header h3 {
+            font-size: 1rem;
+            font-weight: 600;
+            letter-spacing: -0.01em;
+            color: #f1f5f9;
+        }
+
+        .close-btn {
+            background: transparent;
+            border: none;
+            color: #94a3b8;
+            cursor: pointer;
+            padding: 4px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: color 0.15s ease;
+        }
+
+        .close-btn:hover {
+            color: #fff;
+        }
+
+        .close-btn svg {
+            width: 18px;
+            height: 18px;
+        }
+
+        .drawer-content {
+            padding: 1.25rem;
+            overflow-y: auto;
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            gap: 1.5rem;
+        }
+
+        .drawer-section {
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+        }
+
+        .drawer-section-title {
+            font-size: 0.75rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            color: #64748b;
+            margin-bottom: 0.25rem;
+        }
+
+        /* Professional card styling override inside drawer */
+        .settings-drawer .card {
+            background: rgba(55, 65, 92, 0.5);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            border-radius: 12px;
+            padding: 0.85rem;
+            display: flex;
+            flex-direction: column;
+            gap: 0.75rem;
+        }
+
+        .settings-drawer select {
+            background: rgba(0, 0, 0, 0.4);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            color: #fff;
+            padding: 0.35rem 0.5rem;
+            border-radius: 6px;
+            font-size: 0.8rem;
+            width: 140px;
+        }
+
+        .settings-drawer select:hover {
+            border-color: rgba(6, 182, 212, 0.4);
+        }
+
+        .settings-drawer select:focus {
+            border-color: #06b6d4;
+            box-shadow: 0 0 6px rgba(6, 182, 212, 0.3);
+        }
+
+        .settings-drawer .action-btn {
+            background: rgba(255, 255, 255, 0.04);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            border-radius: 8px;
+            font-size: 0.85rem;
+            padding: 0.5rem;
+            color: #f1f5f9;
+            box-shadow: none;
+            transition: all 0.2s ease;
+        }
+
+        .settings-drawer .action-btn:hover {
+            background: rgba(6, 182, 212, 0.1);
+            border-color: rgba(6, 182, 212, 0.4);
+            color: #fff;
+            transform: none;
+            box-shadow: none;
+        }
+
+        /* Keys hint list inside drawer */
+        .keys-hint div {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-size: 0.75rem;
+            color: #94a3b8;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.02);
+            padding-bottom: 0.35rem;
+        }
+
+        .keys-hint div:last-child {
+            border-bottom: none;
+            padding-bottom: 0;
+        }
+
+        .keys-hint kbd {
+            background: rgba(255, 255, 255, 0.06);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            color: #e2e8f0;
+            padding: 0.08rem 0.25rem;
+            border-radius: 4px;
+            font-size: 0.65rem;
+        }
+
+        /* ── Flight Academy Tutorial HUD ── */
+        .academy-hud {
+            position: absolute;
+            bottom: 85px;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 8;
+            pointer-events: all;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .academy-panel {
+            background: rgba(8, 10, 24, 0.92);
+            backdrop-filter: blur(20px) saturate(160%);
+            -webkit-backdrop-filter: blur(20px) saturate(160%);
+            border: 1.5px solid rgba(99, 102, 241, 0.42);
+            border-radius: 18px;
+            padding: 1rem 1.5rem 0.85rem;
+            min-width: 350px;
+            max-width: 520px;
+            box-shadow: 0 12px 40px rgba(0,0,0,0.75), 0 0 0 1px rgba(99,102,241,0.07), 0 0 28px rgba(99,102,241,0.18);
+            display: flex;
+            flex-direction: column;
+            gap: 0.55rem;
+            font-family: 'Outfit', sans-serif;
+            transition: box-shadow 0.35s ease;
+        }
+        .academy-header {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+        .academy-icon { font-size: 1.15rem; }
+        .academy-title {
+            font-weight: 700;
+            font-size: 0.78rem;
+            color: #a5b4fc;
+            letter-spacing: 0.07em;
+            text-transform: uppercase;
+            flex: 1;
+        }
+        .academy-close-btn {
+            background: transparent;
+            border: 1px solid rgba(255,255,255,0.07);
+            color: #475569;
+            cursor: pointer;
+            font-size: 0.78rem;
+            width: 22px;
+            height: 22px;
+            border-radius: 6px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: all 0.15s ease;
+            flex-shrink: 0;
+        }
+        .academy-close-btn:hover {
+            color: #ef4444;
+            border-color: rgba(239,68,68,0.4);
+            background: rgba(239,68,68,0.1);
+        }
+        .academy-instruction {
+            font-size: 0.97rem;
+            font-weight: 600;
+            color: #f1f5f9;
+            line-height: 1.45;
+        }
+        .academy-hint {
+            font-size: 0.74rem;
+            color: #475569;
+            line-height: 1.4;
+            padding-top: 0.25rem;
+            border-top: 1px solid rgba(255,255,255,0.04);
+        }
+        .academy-dots {
+            display: flex;
+            gap: 0.45rem;
+            align-items: center;
+            justify-content: center;
+            padding-top: 0.15rem;
+        }
+        .academy-dot {
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            background: rgba(255,255,255,0.08);
+            border: 1px solid rgba(255,255,255,0.06);
+            transition: all 0.35s cubic-bezier(0.4,0,0.2,1);
+            flex-shrink: 0;
+        }
+        .academy-dot.done {
+            background: #6366f1;
+            border-color: rgba(99,102,241,0.5);
+            box-shadow: 0 0 7px rgba(99,102,241,0.8);
+        }
+        .academy-dot.current {
+            background: #fff;
+            border-color: rgba(255,255,255,0.5);
+            box-shadow: 0 0 10px rgba(255,255,255,0.75);
+            width: 10px;
+            height: 10px;
+        }
+        /* ── Academy Complete Overlay ── */
+        .academy-complete-overlay {
+            position: absolute;
+            inset: 0;
+            background: rgba(99,102,241,0.1);
+            border: 3px solid rgba(99,102,241,0.65);
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 9;
+            font-family: 'Outfit', sans-serif;
+            color: #fff;
+            gap: 0.7rem;
+            animation: academy-in 0.4s cubic-bezier(0.34,1.56,0.64,1);
+        }
+        @keyframes academy-in {
+            0% { opacity:0; transform:scale(0.93); }
+            100% { opacity:1; transform:scale(1); }
+        }
+        .academy-complete-icon {
+            font-size: 4.5rem;
+            animation: academy-bounce 0.55s ease 0.15s both;
+        }
+        @keyframes academy-bounce {
+            0% { transform:scale(0); }
+            70% { transform:scale(1.18); }
+            100% { transform:scale(1); }
+        }
+        .academy-complete-title {
+            font-size: 1.65rem;
+            font-weight: 800;
+            letter-spacing: 0.04em;
+            color: #a5b4fc;
+            text-shadow: 0 0 24px rgba(99,102,241,0.85);
+        }
+        .academy-complete-sub {
+            font-size: 0.9rem;
+            font-weight: 400;
+            opacity: 0.68;
+            max-width: 320px;
+            text-align: center;
+            line-height: 1.55;
+        }
+    </style>
+</head>
+
+<body>
+    <header>
+        <h1>DJI Mini GPS Flight Simulator</h1>
+        <nav>
+            <a href="/">Telemetry Dashboard</a>
+            <a href="/mini" class="active">DJI Mini GPS Sim</a>
+        </nav>
+    </header>
+
+    <div class="sim-container" id="sim-container">
+        <!-- Narrow Icon Sidebar -->
+        <div class="sidebar">
+            <div class="sidebar-top">
+                <button class="sidebar-btn" id="settings-btn" data-tooltip="Settings & Diagnostics (S)">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                        stroke-linejoin="round">
+                        <circle cx="12" cy="12" r="3" />
+                        <path
+                            d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+                    </svg>
+                </button>
+            </div>
+            <div class="sidebar-bottom">
+                <button class="sidebar-btn" id="swap-views-btn" data-tooltip="Swap Views (V)">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                        stroke-linejoin="round">
+                        <path d="m16 3 4 4-4 4" />
+                        <path d="M20 7H9a4 4 0 0 0-4 4v3" />
+                        <path d="m8 21-4-4 4-4" />
+                        <path d="M4 17h11a4 4 0 0 0 4-4v-3" />
+                    </svg>
+                </button>
+                <button class="sidebar-btn warning-btn" id="rth-btn" data-tooltip="Return to Home (H)">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                        stroke-linejoin="round">
+                        <path d="M15 22a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1z"/>
+                        <path d="M18 10a8 8 0 0 0-16 0c0 4.993 5.539 10.193 7.399 11.799a1 1 0 0 0 .601.2"/>
+                        <path d="M12 22a1 1 0 0 0 .993-.883L13 21v-4a2 2 0 0 1 1.85-1.995L15 15h4a2 2 0 0 1 1.995 1.85L21 17v2.5"/>
+                        <path d="m10 6-5 4h10z"/>
+                    </svg>
+                </button>
+                <button class="sidebar-btn active-state" id="trail-btn" data-tooltip="Toggle Flight Trail (T)">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                        stroke-linejoin="round">
+                        <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
+                    </svg>
+                </button>
+                <div class="obstacles-btn-wrapper">
+                    <button class="sidebar-btn" id="obstacles-btn" data-tooltip="Configure Playground Obstacles">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                            stroke-linejoin="round">
+                            <polygon points="12 2 2 7 12 12 22 7 12 2" />
+                            <polyline points="2 17 12 22 22 17" />
+                            <polyline points="2 12 12 17 22 12" />
+                        </svg>
+                    </button>
+                    <div class="obstacles-flyout-panel" id="obstacles-flyout-panel">
+                        <div class="flyout-label" style="margin-bottom: 0.25rem;">Obstacles</div>
+                        <div class="obstacles-list">
+                            <button class="obstacle-toggle-btn" data-obstacle="gates">Rings (Gates)</button>
+                            <button class="obstacle-toggle-btn" data-obstacle="hollow_tunnels">Tubes (Tunnels)</button>
+                            <button class="obstacle-toggle-btn" data-obstacle="sky_tunnels">Sky Tunnels</button>
+                            <button class="obstacle-toggle-btn" data-obstacle="open_buildings">Open Buildings</button>
+                            <button class="obstacle-toggle-btn" data-obstacle="cranes">Cranes & Cargo</button>
+                            <button class="obstacle-toggle-btn" data-obstacle="turbines">Wind Turbines</button>
+                            <button class="obstacle-toggle-btn" data-obstacle="pylons">Pylons & Wires</button>
+                            <button class="obstacle-toggle-btn" data-obstacle="scaffolds">Scaffolding</button>
+                            <button class="obstacle-toggle-btn" data-obstacle="bridges">Bridges</button>
+                            <button class="obstacle-toggle-btn" data-obstacle="barns">Barns</button>
+                            <button class="obstacle-toggle-btn" data-obstacle="ruins">Wall Ruins</button>
+                            <button class="obstacle-toggle-btn" data-obstacle="rocks">Rock Clusters</button>
+                            <button class="obstacle-toggle-btn" data-obstacle="balloons">Hot Air Balloons</button>
+                            <button class="obstacle-toggle-btn" data-obstacle="concrete_walls">Concrete Walls</button>
+                        </div>
+                    </div>
+                </div>
+                <div class="density-btn-wrapper" id="density-btn-wrapper">
+                    <button class="sidebar-btn" id="density-btn" data-tooltip="Obstacle Density Control">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                            stroke-linejoin="round">
+                            <rect width="7" height="7" x="3" y="3" rx="1" />
+                            <rect width="7" height="7" x="14" y="3" rx="1" />
+                            <rect width="7" height="7" x="14" y="14" rx="1" />
+                            <rect width="7" height="7" x="3" y="14" rx="1" />
+                        </svg>
+                    </button>
+                    <div class="density-flyout-panel" id="density-flyout-panel">
+                        <div class="flyout-label" style="margin-bottom: 0.25rem;">Density</div>
+                        <button class="density-preset-btn" data-density="0.1">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <circle cx="12" cy="12" r="10" />
+                            </svg>
+                            Minimal
+                        </button>
+                        <button class="density-preset-btn" data-density="0.3">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <circle cx="12" cy="9" r="1" />
+                                <circle cx="19" cy="9" r="1" />
+                                <circle cx="5" cy="9" r="1" />
+                                <circle cx="12" cy="15" r="1" />
+                                <circle cx="19" cy="15" r="1" />
+                                <circle cx="5" cy="15" r="1" />
+                            </svg>
+                            Sparse
+                        </button>
+                        <button class="density-preset-btn" data-density="0.5">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <circle cx="9" cy="12" r="1" />
+                                <circle cx="9" cy="5" r="1" />
+                                <circle cx="9" cy="19" r="1" />
+                                <circle cx="15" cy="12" r="1" />
+                                <circle cx="15" cy="5" r="1" />
+                                <circle cx="15" cy="19" r="1" />
+                            </svg>
+                            Medium
+                        </button>
+                        <button class="density-preset-btn" data-density="0.8">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <rect width="7" height="7" x="3" y="3" rx="1" />
+                                <rect width="7" height="7" x="14" y="3" rx="1" />
+                                <rect width="7" height="7" x="14" y="14" rx="1" />
+                                <rect width="7" height="7" x="3" y="14" rx="1" />
+                            </svg>
+                            High
+                        </button>
+                        <button class="density-preset-btn" data-density="1.0">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <rect width="4" height="4" x="3" y="3" rx="1" />
+                                <rect width="4" height="4" x="10" y="3" rx="1" />
+                                <rect width="4" height="4" x="17" y="3" rx="1" />
+                                <rect width="4" height="4" x="3" y="10" rx="1" />
+                                <rect width="4" height="4" x="10" y="10" rx="1" />
+                                <rect width="4" height="4" x="17" y="10" rx="1" />
+                                <rect width="4" height="4" x="3" y="17" rx="1" />
+                                <rect width="4" height="4" x="10" y="17" rx="1" />
+                                <rect width="4" height="4" x="17" y="17" rx="1" />
+                            </svg>
+                            Max
+                        </button>
+                    </div>
+                </div>
+                <div class="radar-btn-wrapper">
+                    <button class="sidebar-btn" id="radar-audio-btn" data-tooltip="Toggle Radar Audio (O)">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                            stroke-linejoin="round">
+                            <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+                            <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+                            <path d="M2 8c0-2.2.8-4.2 2.1-5.7" opacity="0.6"/>
+                            <path d="M22 8c0-2.2-.8-4.2-2.1-5.7" opacity="0.6"/>
+                        </svg>
+                    </button>
+                    <div class="radar-flyout-panel" id="radar-flyout-panel">
+                        <div class="flyout-label">Radar Volume</div>
+                        <div class="flyout-controls">
+                            <button class="flyout-mute-btn" id="radar-mute-btn" data-tooltip="Mute/Unmute Radar Audio">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon-unmuted">
+                                    <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+                                    <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+                                </svg>
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon-muted" style="display: none;">
+                                    <path d="m2 2 20 20M13.73 21a2 2 0 0 1-3.46 0M18 8A6 6 0 0 0 8.07 6.5M3 17h9M18 13.5v-5.5" />
+                                </svg>
+                            </button>
+                            <input type="range" min="0" max="100" class="flyout-volume-slider" id="radar-volume-slider">
+                            <span class="flyout-volume-val" id="radar-volume-val">80%</span>
+                        </div>
+                    </div>
+                </div>
+                <div class="motor-btn-wrapper">
+                    <button class="sidebar-btn" id="motor-audio-btn" data-tooltip="Toggle Motor Audio (M)">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                            stroke-linejoin="round">
+                            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                            <path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+                        </svg>
+                    </button>
+                    <div class="motor-flyout-panel" id="motor-flyout-panel">
+                        <div class="flyout-label">Motor Volume</div>
+                        <div class="flyout-controls">
+                            <button class="flyout-mute-btn" id="motor-mute-btn" data-tooltip="Mute/Unmute Motor Audio">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon-unmuted">
+                                    <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                                    <path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+                                </svg>
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon-muted" style="display: none;">
+                                    <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                                    <line x1="23" y1="9" x2="17" y2="15"></line>
+                                    <line x1="17" y1="9" x2="23" y2="15"></line>
+                                </svg>
+                            </button>
+                            <input type="range" min="0" max="100" class="flyout-volume-slider" id="motor-volume-slider">
+                            <span class="flyout-volume-val" id="motor-volume-val">20%</span>
+                        </div>
+                    </div>
+                </div>
+                <button class="sidebar-btn" id="autobrake-btn" data-tooltip="Toggle Auto-Brake (B)">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                        stroke-linejoin="round">
+                        <rect x="3" y="11" width="18" height="10" rx="2" />
+                        <path d="M12 2v9M8 5l4-3 4 3" />
+                        <circle cx="12" cy="16" r="1.5" fill="currentColor" />
+                    </svg>
+                </button>
+                <div class="speed-btn-wrapper">
+                    <button class="sidebar-btn" id="speed-btn" data-tooltip="Speed Limits Settings (S)">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <line x1="12" y1="14" x2="15" y2="11" />
+                            <path d="M3.34 19a10 10 0 1 1 17.32 0" />
+                        </svg>
+                    </button>
+                    <div class="speed-flyout-panel" id="speed-flyout-panel">
+                        <div class="flyout-label" style="margin-bottom: 0.4rem;">Speed Limits</div>
+                        
+                        <!-- Throttle -->
+                        <div class="speed-section">
+                            <div class="speed-section-header">
+                                <span class="speed-section-title">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                        <path d="m21 16-4 4-4-4"/>
+                                        <path d="M17 20V4"/>
+                                        <path d="m3 8 4-4 4 4"/>
+                                        <path d="M7 4v16"/>
+                                    </svg>
+                                    Throttle
+                                </span>
+                                <span class="speed-val" id="speed-val-throttle">5.0 m/s</span>
+                            </div>
+                            <input type="range" min="1.0" max="5.0" step="0.1" class="speed-slider" id="speed-slider-throttle">
+                        </div>
+
+                        <!-- Pitch -->
+                        <div class="speed-section">
+                            <div class="speed-section-header">
+                                <span class="speed-section-title">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                        <path d="M12 2v20"/>
+                                        <path d="m17 5-5-5-5 5"/>
+                                        <path d="m17 19-5 5-5-5"/>
+                                    </svg>
+                                    Pitch
+                                </span>
+                                <span class="speed-val" id="speed-val-pitch">16.0 m/s</span>
+                            </div>
+                            <input type="range" min="1.0" max="16.0" step="0.5" class="speed-slider" id="speed-slider-pitch">
+                        </div>
+
+                        <!-- Roll -->
+                        <div class="speed-section">
+                            <div class="speed-section-header">
+                                <span class="speed-section-title">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                        <path d="M8 3 4 7l4 4"/>
+                                        <path d="M4 7h16"/>
+                                        <path d="m16 21 4-4-4-4"/>
+                                        <path d="M20 17H4"/>
+                                    </svg>
+                                    Roll
+                                </span>
+                                <span class="speed-val" id="speed-val-roll">16.0 m/s</span>
+                            </div>
+                            <input type="range" min="1.0" max="16.0" step="0.5" class="speed-slider" id="speed-slider-roll">
+                        </div>
+
+                        <!-- Yaw -->
+                        <div class="speed-section">
+                            <div class="speed-section-header">
+                                <span class="speed-section-title">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                        <path d="M16.466 7.534a9 9 0 0 0-11.791-.534L2 9"/>
+                                        <path d="M3 4v5h5"/>
+                                        <path d="M22 15h-5v5"/>
+                                        <path d="M7.534 16.466a9 9 0 0 0 11.791.534L22 15"/>
+                                    </svg>
+                                    Yaw
+                                </span>
+                                <span class="speed-val" id="speed-val-yaw">200°/s</span>
+                            </div>
+                            <input type="range" min="30" max="200" step="5" class="speed-slider" id="speed-slider-yaw">
+                        </div>
+                    </div>
+                </div>
+                <div class="weather-btn-wrapper">
+                    <button class="sidebar-btn" id="weather-btn" data-tooltip="Cycle Environment & Weather (W)">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                            stroke-linejoin="round">
+                            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+                            <path d="M17.5 14.5A4.5 4.5 0 0 1 13 19h-5a4 4 0 0 1-4-4a4 4 0 0 1 4-4h.3a5.5 5.5 0 0 1 10.2 0h1a3 3 0 0 1 3 3a3 3 0 0 1-3 3h-1" />
+                        </svg>
+                    </button>
+                    <div class="weather-flyout-panel" id="weather-flyout-panel">
+                        <div class="flyout-label">Environment</div>
+                        <div class="weather-presets-grid">
+                            <button class="weather-preset-btn" data-preset="day">Sunny Day</button>
+                            <button class="weather-preset-btn" data-preset="sunset">Sunset</button>
+                            <button class="weather-preset-btn" data-preset="night">Night</button>
+                            <button class="weather-preset-btn" data-preset="rain">Foggy Rain</button>
+                        </div>
+                    </div>
+                </div>
+                <button class="sidebar-btn" id="gimbal-stabilization-btn" data-tooltip="Toggle Gimbal Horizon Lock (G)">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                        stroke-linejoin="round">
+                        <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
+                        <circle cx="12" cy="13" r="4" />
+                        <line x1="3" y1="13" x2="7" y2="13" />
+                        <line x1="17" y1="13" x2="21" y2="13" />
+                    </svg>
+                </button>
+                <button class="sidebar-btn" id="academy-btn" data-tooltip="Flight Academy Tutorial (A)">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                        stroke-linejoin="round">
+                        <path d="M22 10v6M2 10l10-5 10 5-10 5z"/>
+                        <path d="M6 12v5c3 3 9 3 12 0v-5"/>
+                    </svg>
+                </button>
+                <button class="sidebar-btn" id="randomize-sidebar-btn" data-tooltip="Randomize World (N)">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                        stroke-linejoin="round">
+                        <rect width="12" height="12" x="2" y="10" rx="2" ry="2"/>
+                        <path d="m22 8-4-4"/>
+                        <rect width="12" height="12" x="10" y="2" rx="2" ry="2"/>
+                        <path d="M6 14h.01"/>
+                        <path d="M18 8h.01"/>
+                        <path d="M16 6h.01"/>
+                        <path d="M14 8h.01"/>
+                        <path d="M8 16h.01"/>
+                        <path d="M10 14h.01"/>
+                    </svg>
+                </button>
+                <!-- FPV Laser Line Toggle -->
+                <button class="sidebar-btn active-state" id="fpv-laser-btn" data-tooltip="Toggle FPV Laser Line">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                        stroke-linejoin="round">
+                        <!-- Laser beam from center-left to top-right -->
+                        <line x1="3" y1="21" x2="21" y2="3" stroke="currentColor" stroke-width="2"/>
+                        <!-- Origin dot -->
+                        <circle cx="3" cy="21" r="2" fill="currentColor" stroke="none"/>
+                        <!-- Tip glow dot (smaller, translucent) -->
+                        <circle cx="21" cy="3" r="1.2" fill="currentColor" stroke="none" opacity="0.45"/>
+                    </svg>
+                </button>
+                <button class="sidebar-btn" id="fullscreen-sidebar-btn" data-tooltip="Fullscreen (F)">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                        stroke-linejoin="round">
+                        <path d="M15 3h6v6" />
+                        <path d="M9 21H3v-6" />
+                        <path d="M21 3l-7 7" />
+                        <path d="M3 21l7-7" />
+                    </svg>
+                </button>
+            </div>
+        </div>
+
+        <!-- 3D Canvas Area -->
+        <div class="canvas-area">
+            <!-- OSD HUD (over main view) -->
+            <div class="hud-overlay" style="color: rgba(6, 182, 212, 0.85);">
+                <div class="hud-top">
+                    <div>
+                        MODE: DJI MINI (GPS MODE)<br>
+                        SYS: AUTO-LEVELING / ALT-HOLD
+                    </div>
+                    <div style="text-align: right;">
+                        BATTERY: 98% (27 Min)<br>
+                        SATELLITES: 12 (Strong)
+                    </div>
+                </div>
+
+                <div class="hud-bottom">
+                    <div style="margin-left: 120px;">
+                        H.SPD: <span id="hud-speed">0.0</span> km/h<br>
+                        V.SPD: <span id="hud-vspeed">0.0</span> m/s
+                    </div>
+                    <div style="text-align: right;">
+                        ALT: <span id="hud-alt">0.0</span> m<br>
+                        GRAVITY: <span id="hud-gravity">AUTO-HOVER</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Flight Path Vector Laser Line Overlay -->
+            <svg id="hud-fpv-vector-overlay" viewBox="0 0 100 100" preserveAspectRatio="none"
+                 style="position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 3; display: none; overflow: visible;">
+                <defs>
+                    <filter id="laser-glow" x="-50%" y="-50%" width="200%" height="200%">
+                        <feGaussianBlur stdDeviation="0.4" result="blur"/>
+                        <feMerge>
+                            <feMergeNode in="blur"/>
+                            <feMergeNode in="SourceGraphic"/>
+                        </feMerge>
+                    </filter>
+                    <!-- Gradient from solid red at center to fully transparent at tip -->
+                    <linearGradient id="laser-grad" gradientUnits="userSpaceOnUse"
+                        x1="50" y1="50" x2="50" y2="50">
+                        <stop offset="0%"   stop-color="rgb(239,68,68)" stop-opacity="0.9"/>
+                        <stop offset="60%"  stop-color="rgb(239,68,68)" stop-opacity="0.4"/>
+                        <stop offset="100%" stop-color="rgb(239,68,68)" stop-opacity="0"/>
+                    </linearGradient>
+                    <linearGradient id="laser-glow-grad" gradientUnits="userSpaceOnUse"
+                        x1="50" y1="50" x2="50" y2="50">
+                        <stop offset="0%"   stop-color="rgb(239,68,68)" stop-opacity="0.35"/>
+                        <stop offset="70%"  stop-color="rgb(239,68,68)" stop-opacity="0.1"/>
+                        <stop offset="100%" stop-color="rgb(239,68,68)" stop-opacity="0"/>
+                    </linearGradient>
+                </defs>
+                <!-- Soft glow halo (thicker, fades out) -->
+                <line id="hud-fpv-laser-line"
+                      x1="50" y1="50" x2="50" y2="50"
+                      stroke="url(#laser-glow-grad)" stroke-width="0.7"
+                      stroke-linecap="round" filter="url(#laser-glow)" />
+                <!-- Bright sharp core -->
+                <line id="hud-fpv-laser-core"
+                      x1="50" y1="50" x2="50" y2="50"
+                      stroke="url(#laser-grad)" stroke-width="0.18"
+                      stroke-linecap="round" />
+                <!-- Center anchor dot -->
+                <circle id="hud-fpv-center-dot" cx="50" cy="50" r="0.55"
+                        fill="rgba(239,68,68,0.95)" filter="url(#laser-glow)" />
+                <!-- Tip dot (small, mostly transparent) -->
+                <circle id="hud-fpv-tip-dot" cx="50" cy="50" r="0.35"
+                        fill="rgba(239,68,68,0.3)" />
+            </svg>
+
+            <!-- Main screen landing HUD (visible when FPV is main and landing assistance is active) -->
+            <div class="landing-hud" id="main-landing-hud" style="display: none;">
+                <svg class="landing-hud-svg" viewBox="0 0 100 100" preserveAspectRatio="none">
+                    <!-- Crosshair lines -->
+                    <line x1="50" y1="10" x2="50" y2="90" stroke="rgba(16, 185, 129, 0.5)" stroke-width="0.3"
+                        stroke-dasharray="2 2" />
+                    <line x1="10" y1="50" x2="90" y2="50" stroke="rgba(16, 185, 129, 0.5)" stroke-width="0.3"
+                        stroke-dasharray="2 2" />
+                    <!-- Concentric circles -->
+                    <circle cx="50" cy="50" r="10" fill="none" stroke="rgba(16, 185, 129, 0.4)" stroke-width="0.4" />
+                    <circle cx="50" cy="50" r="25" fill="none" stroke="rgba(16, 185, 129, 0.25)" stroke-width="0.3" />
+                    <circle cx="50" cy="50" r="40" fill="none" stroke="rgba(16, 185, 129, 0.12)" stroke-width="0.2" />
+                    <!-- Dynamic Target Marker -->
+                    <g id="main-landing-marker">
+                        <circle cx="50" cy="50" r="2" fill="var(--accent-red)" />
+                        <circle cx="50" cy="50" r="5" fill="none" stroke="var(--accent-red)" stroke-width="0.5" />
+                        <line x1="50" y1="43" x2="50" y2="57" stroke="var(--accent-red)" stroke-width="0.3" />
+                        <line x1="43" y1="50" x2="57" y2="50" stroke="var(--accent-red)" stroke-width="0.3" />
+                    </g>
+                </svg>
+                <!-- Telemetry HUD readouts -->
+                <div class="landing-telemetry">
+                    <div>ALT: <span class="landing-alt-val">0.0</span>m</div>
+                    <div>DIST: <span class="landing-dist-val">0.0</span>m</div>
+                </div>
+            </div>
+
+            <!-- Pilot cam label -->
+            <div class="pilot-cam-label">PILOT CAM · GROUND LEVEL</div>
+
+            <!-- PiP: Drone onboard camera -->
+            <div class="pip-wrapper" id="pip-wrapper">
+                <div class="pip-label" id="pip-label">DRONE CAM · FPV</div>
+                <canvas id="drone-cam-canvas"></canvas>
+                <!-- Swap button overlay -->
+                <button class="pip-swap-btn" id="pip-swap-btn" data-tooltip="Swap views (V)">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"
+                        stroke-linejoin="round">
+                        <path d="M4 7h16M4 7l4-4M4 7l4 4" />
+                        <path d="M20 17H4M20 17l-4-4M20 17l-4 4" />
+                    </svg>
+                    Swap Views
+                </button>
+                <!-- PiP landing HUD (visible when FPV is PiP and landing assistance is active) -->
+                <div class="landing-hud" id="pip-landing-hud" style="display: none;">
+                    <svg class="landing-hud-svg" viewBox="0 0 100 100" preserveAspectRatio="none">
+                        <!-- Crosshair lines -->
+                        <line x1="50" y1="10" x2="50" y2="90" stroke="rgba(16, 185, 129, 0.5)" stroke-width="0.5"
+                            stroke-dasharray="2 2" />
+                        <line x1="10" y1="50" x2="90" y2="50" stroke="rgba(16, 185, 129, 0.5)" stroke-width="0.5"
+                            stroke-dasharray="2 2" />
+                        <!-- Concentric circles -->
+                        <circle cx="50" cy="50" r="10" fill="none" stroke="rgba(16, 185, 129, 0.5)"
+                            stroke-width="0.6" />
+                        <circle cx="50" cy="50" r="25" fill="none" stroke="rgba(16, 185, 129, 0.3)"
+                            stroke-width="0.4" />
+                        <!-- Dynamic Target Marker -->
+                        <g id="pip-landing-marker">
+                            <circle cx="50" cy="50" r="2" fill="var(--accent-red)" />
+                            <circle cx="50" cy="50" r="5" fill="none" stroke="var(--accent-red)" stroke-width="0.8" />
+                        </g>
+                    </svg>
+                    <div class="landing-telemetry pip">
+                        ALT: <span class="landing-alt-val">0.0</span>m | DIST: <span
+                            class="landing-dist-val">0.0</span>m
+                    </div>
+                </div>
+            </div>
+
+            <!-- DJI Mini-Map / Radar Compass (Bottom-Left) -->
+            <div class="minimap-radar" id="minimap-radar">
+                <svg viewBox="0 0 100 100" class="minimap-svg">
+                    <!-- Outer circular grid rings -->
+                    <circle cx="50" cy="50" r="48" fill="none" stroke="rgba(255, 255, 255, 0.12)" stroke-width="1.2" />
+                    <circle cx="50" cy="50" r="32" fill="none" stroke="rgba(255, 255, 255, 0.06)" stroke-width="1" stroke-dasharray="2 2" />
+                    <circle cx="50" cy="50" r="16" fill="none" stroke="rgba(255, 255, 255, 0.06)" stroke-width="1" stroke-dasharray="2 2" />
+                    
+                    <!-- Rotating compass card (N, E, S, W) -->
+                    <g id="minimap-compass-group" transform="translate(50, 50)">
+                        <text x="0" y="-38" font-family="'Outfit', sans-serif" font-size="7" font-weight="900" fill="rgba(255, 255, 255, 0.5)" text-anchor="middle">N</text>
+                        <text x="38" y="2.5" font-family="'Outfit', sans-serif" font-size="7" font-weight="900" fill="rgba(255, 255, 255, 0.5)" text-anchor="middle">E</text>
+                        <text x="0" y="43" font-family="'Outfit', sans-serif" font-size="7" font-weight="900" fill="rgba(255, 255, 255, 0.5)" text-anchor="middle">S</text>
+                        <text x="-38" y="2.5" font-family="'Outfit', sans-serif" font-size="7" font-weight="900" fill="rgba(255, 255, 255, 0.5)" text-anchor="middle">W</text>
+                    </g>
+                    
+                    <!-- Rotatable container group pointing to Home -->
+                    <g id="minimap-home-group" transform="translate(50, 50)">
+                        <!-- Large arrow pointing to Home -->
+                        <polygon points="0,-16 -7,10 0,5 7,10" fill="var(--accent-cyan)" stroke="#fff" stroke-width="0.8" filter="drop-shadow(0 0 3px var(--accent-cyan))" />
+                        
+                        <!-- Home Point H Node rotating on edge (radius 42) -->
+                        <g transform="translate(0, -42)">
+                            <circle cx="0" cy="0" r="5" fill="var(--accent-green)" stroke="#fff" stroke-width="0.8" />
+                            <text x="0" y="2.5" font-family="'Outfit', sans-serif" font-size="7.5" font-weight="900" fill="#fff" text-anchor="middle">H</text>
+                        </g>
+                    </g>
+
+                    <!-- Drone static center indicator (representing the drone, always facing up) -->
+                    <g transform="translate(50, 50)">
+                        <circle cx="0" cy="0" r="3.5" fill="var(--accent-red)" stroke="#fff" stroke-width="0.8" />
+                        <!-- Line pointing forward (UP) representing drone nose direction -->
+                        <line x1="0" y1="0" x2="0" y2="-6" stroke="#fff" stroke-width="1.2" stroke-linecap="round" />
+                    </g>
+                </svg>
+                <!-- Distance to Home readout -->
+                <div class="minimap-distance" id="minimap-distance-text">0.0 m</div>
+            </div>
+
+            <!-- DJI 4-Direction Radar HUD -->
+            <div class="dji-radar-hud" id="dji-radar-hud">
+                <!-- Front Radar (Top) -->
+                <div class="dji-radar-sector front" id="dji-radar-front">
+                    <div class="dji-radar-label" id="dji-radar-front-label">SAFE</div>
+                    <svg viewBox="0 0 200 40" class="dji-radar-svg">
+                        <path d="M 20,35 Q 100,5 180,35" class="radar-arch-bg" />
+                        <path d="M 35,35 Q 100,12 165,35" class="radar-arch-bg" />
+                        <path d="M 50,35 Q 100,20 150,35" class="radar-arch-bg" />
+
+                        <path d="M 20,35 Q 100,5 180,35" class="radar-arch-fill outer" id="radar-front-outer" />
+                        <path d="M 35,35 Q 100,12 165,35" class="radar-arch-fill mid" id="radar-front-mid" />
+                        <path d="M 50,35 Q 100,20 150,35" class="radar-arch-fill inner" id="radar-front-inner" />
+                    </svg>
+                </div>
+
+                <!-- Back Radar (Bottom) -->
+                <div class="dji-radar-sector back" id="dji-radar-back">
+                    <svg viewBox="0 0 200 40" class="dji-radar-svg">
+                        <path d="M 20,5 Q 100,35 180,5" class="radar-arch-bg" />
+                        <path d="M 35,5 Q 100,28 165,5" class="radar-arch-bg" />
+                        <path d="M 50,5 Q 100,20 150,5" class="radar-arch-bg" />
+
+                        <path d="M 20,5 Q 100,35 180,5" class="radar-arch-fill outer" id="radar-back-outer" />
+                        <path d="M 35,5 Q 100,28 165,5" class="radar-arch-fill mid" id="radar-back-mid" />
+                        <path d="M 50,5 Q 100,20 150,5" class="radar-arch-fill inner" id="radar-back-inner" />
+                    </svg>
+                    <div class="dji-radar-label" id="dji-radar-back-label">SAFE</div>
+                </div>
+
+                <!-- Left Radar -->
+                <div class="dji-radar-sector left" id="dji-radar-left">
+                    <div class="dji-radar-label" id="dji-radar-left-label">SAFE</div>
+                    <svg viewBox="0 0 40 200" class="dji-radar-svg">
+                        <path d="M 35,20 Q 5,100 35,180" class="radar-arch-bg" />
+                        <path d="M 35,35 Q 12,100 35,165" class="radar-arch-bg" />
+                        <path d="M 35,50 Q 20,100 35,150" class="radar-arch-bg" />
+
+                        <path d="M 35,20 Q 5,100 35,180" class="radar-arch-fill outer" id="radar-left-outer" />
+                        <path d="M 35,35 Q 12,100 35,165" class="radar-arch-fill mid" id="radar-left-mid" />
+                        <path d="M 35,50 Q 20,100 35,150" class="radar-arch-fill inner" id="radar-left-inner" />
+                    </svg>
+                </div>
+
+                <!-- Right Radar -->
+                <div class="dji-radar-sector right" id="dji-radar-right">
+                    <svg viewBox="0 0 40 200" class="dji-radar-svg">
+                        <path d="M 5,20 Q 35,100 5,180" class="radar-arch-bg" />
+                        <path d="M 5,35 Q 28,100 5,165" class="radar-arch-bg" />
+                        <path d="M 5,50 Q 20,100 5,150" class="radar-arch-bg" />
+
+                        <path d="M 5,20 Q 35,100 5,180" class="radar-arch-fill outer" id="radar-right-outer" />
+                        <path d="M 5,35 Q 28,100 5,165" class="radar-arch-fill mid" id="radar-right-mid" />
+                        <path d="M 5,50 Q 20,100 5,150" class="radar-arch-fill inner" id="radar-right-inner" />
+                    </svg>
+                    <div class="dji-radar-label" id="dji-radar-right-label">SAFE</div>
+                </div>
+            </div>
+
+            <!-- Crash Screen Notification -->
+            <div class="info-overlay" id="crash-overlay">
+                <h2 style="color: var(--accent-red);">CRASHED</h2>
+                <p>Drone hit an obstacle. Props stopped spinning.</p>
+                <button class="action-btn" id="reset-btn">Respawn (R)</button>
+            </div>
+
+            <!-- Obstacle Avoidance Auto-Brake Warning Overlay -->
+            <div id="autobrake-overlay" class="autobrake-overlay">
+                <div style="font-size: 3.2rem; margin-bottom: 0.2rem;">⚠️</div>
+                <div style="letter-spacing: 0.05em; font-weight: 800;">OBSTACLE AUTO-BRAKE ACTIVE</div>
+                <div id="autobrake-details" style="display: flex; flex-direction: column; align-items: center; margin: 0.4rem 0;"></div>
+                <div style="font-size: 0.85rem; font-weight: 500; opacity: 0.85; letter-spacing: 0.05em;">CORRECT FLIGHT PATH TO CONTINUE</div>
+            </div>
+
+            <!-- Flight Academy Tutorial HUD -->
+            <div id="academy-hud" class="academy-hud" style="display: none;">
+                <div class="academy-panel">
+                    <div class="academy-header">
+                        <span class="academy-icon">🎓</span>
+                        <span id="academy-title" class="academy-title">Flight Academy</span>
+                        <button id="academy-close-btn" class="academy-close-btn" data-tooltip="Exit Tutorial (A)">✕</button>
+                    </div>
+                    <div id="academy-instruction" class="academy-instruction">Get ready to fly!</div>
+                    <div id="academy-hint" class="academy-hint">💡 Click on the simulator to gain focus first</div>
+                    <div class="academy-dots" id="academy-dots"></div>
+                </div>
+            </div>
+
+            <!-- Flight Academy Complete Overlay -->
+            <div id="academy-complete-overlay" class="academy-complete-overlay" style="display: none;">
+                <div class="academy-complete-icon">🎓</div>
+                <div class="academy-complete-title">FLIGHT ACADEMY COMPLETE!</div>
+                <div class="academy-complete-sub">Excellent flying! You've completed all 20 maneuvers across 6 training phases.</div>
+                <button class="action-btn" onclick="stopAcademy()" style="margin-top: 1.2rem; padding: 0.55rem 2.2rem;">Close</button>
+            </div>
+
+            <!-- Focus Screen Notification -->
+            <div class="info-overlay" id="focus-overlay" style="display: none;">
+                <h2 style="color: var(--accent-green);">CLICK TO START</h2>
+                <p>Click inside this screen to capture focus, enable follow-camera, and initialize motor audio.</p>
+            </div>
+
+            <!-- Main pilot canvas (full size) -->
+            <canvas id="simulator-canvas"></canvas>
+        </div>
+    </div>
+
+    <!-- Slide-Out Settings & Diagnostics Drawer -->
+    <div class="settings-drawer" id="settings-drawer">
+        <div class="drawer-header">
+            <h3>Settings & Diagnostics</h3>
+            <button id="close-drawer-btn" class="close-btn" data-tooltip="Close Drawer (S)">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                    stroke-linejoin="round">
+                    <line x1="18" y1="6" x2="6" y2="18" />
+                    <line x1="6" y1="6" x2="18" y2="18" />
+                </svg>
+            </button>
+        </div>
+
+        <div class="drawer-content">
+            <!-- Collapsible Section 1: GPS Telemetry -->
+            <details class="settings-group" name="drawer-accordion" open>
+                <summary>
+                    <span class="summary-title">
+                        <svg class="summary-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                            stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                        </svg>
+                        GPS Telemetry
+                    </span>
+                    <svg class="accordion-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                        stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <polyline points="6 9 12 15 18 9"></polyline>
+                    </svg>
+                </summary>
+                <div class="group-content">
+                    <div class="card telemetry-card">
+                        <div class="setting-row">
+                            <span>GPS Status:</span>
+                            <strong id="telemetry-gps" style="color: var(--accent-green);">GPS LOCK (12 Sats)</strong>
+                        </div>
+                        <div class="setting-row">
+                            <span>Horizontal Speed:</span>
+                            <strong id="telemetry-spd">0.0 km/h</strong>
+                        </div>
+                        <div class="setting-row">
+                            <span>Altitude (AGL):</span>
+                            <strong id="telemetry-alt">0.0 m</strong>
+                        </div>
+                        <div class="setting-row">
+                            <span>Flight State:</span>
+                            <strong id="telemetry-state" style="color: var(--accent-cyan);">HOVER</strong>
+                        </div>
+                    </div>
+                </div>
+            </details>
+
+            <!-- Collapsible Section 2: Diagnostics & Connection -->
+            <details class="settings-group" name="drawer-accordion">
+                <summary>
+                    <span class="summary-title">
+                        <svg class="summary-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                            stroke-linecap="round" stroke-linejoin="round">
+                            <circle cx="12" cy="12" r="10" />
+                            <path d="M12 16v-4" />
+                            <path d="M12 8h.01" />
+                        </svg>
+                        Diagnostics & Connection
+                    </span>
+                    <svg class="accordion-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                        stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <polyline points="6 9 12 15 18 9"></polyline>
+                    </svg>
+                </summary>
+                <div class="group-content">
+                    <div class="card">
+                        <div class="setting-row">
+                            <span>Gamepad Status:</span>
+                            <div class="status-card">
+                                <div class="status-dot" id="status-dot"></div>
+                                <span id="status-text">Gamepad Disconnected</span>
+                            </div>
+                        </div>
+                        <div class="setting-row">
+                            <span>Control Layout:</span>
+                            <strong id="mode-layout-label" style="color: var(--accent-green);">Mode 2</strong>
+                        </div>
+                        <div class="setting-row">
+                            <span>Gimbal Pitch:</span>
+                            <strong id="gimbal-tilt-label">−15°</strong>
+                        </div>
+                    </div>
+                </div>
+            </details>
+
+            <!-- Collapsible Section 3: Flight Settings -->
+            <details class="settings-group" name="drawer-accordion">
+                <summary>
+                    <span class="summary-title">
+                        <svg class="summary-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                            stroke-linecap="round" stroke-linejoin="round">
+                            <line x1="4" y1="21" x2="4" y2="14" />
+                            <line x1="4" y1="10" x2="4" y2="3" />
+                            <line x1="12" y1="21" x2="12" y2="12" />
+                            <line x1="12" y1="8" x2="12" y2="3" />
+                            <line x1="20" y1="21" x2="20" y2="16" />
+                            <line x1="20" y1="12" x2="20" y2="3" />
+                            <line x1="1" y1="14" x2="7" y2="14" />
+                            <line x1="9" y1="8" x2="15" y2="8" />
+                            <line x1="17" y1="16" x2="23" y2="16" />
+                        </svg>
+                        Flight Settings
+                    </span>
+                    <svg class="accordion-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                        stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <polyline points="6 9 12 15 18 9"></polyline>
+                    </svg>
+                </summary>
+                <div class="group-content">
+                    <div class="card">
+                        <div class="setting-row">
+                            <span>GPS Altitude Hold:</span>
+                            <select id="gravity-select">
+                                <option value="1">Enabled (Hover)</option>
+                                <option value="0">Disabled (Zero-G)</option>
+                            </select>
+                        </div>
+                        <button class="action-btn" id="reset-btn" style="margin-top: 0.5rem; width: 100%;">Reset Drone
+                            (R)</button>
+                    </div>
+                </div>
+            </details>
+
+            <!-- Collapsible Section 4: Keyboard Shortcuts -->
+            <details class="settings-group" name="drawer-accordion">
+                <summary>
+                    <span class="summary-title">
+                        <svg class="summary-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                            stroke-linecap="round" stroke-linejoin="round">
+                            <rect x="2" y="4" width="20" height="16" rx="2" ry="2" />
+                            <line x1="6" y1="8" x2="6" y2="8" />
+                            <line x1="10" y1="8" x2="10" y2="8" />
+                            <line x1="14" y1="8" x2="14" y2="8" />
+                            <line x1="18" y1="8" x2="18" y2="8" />
+                            <line x1="6" y1="12" x2="6" y2="12" />
+                            <line x1="10" y1="12" x2="10" y2="12" />
+                            <line x1="14" y1="12" x2="14" y2="12" />
+                            <line x1="18" y1="12" x2="18" y2="12" />
+                            <line x1="7" y1="16" x2="17" y2="16" />
+                        </svg>
+                        Keyboard Shortcuts
+                    </span>
+                    <svg class="accordion-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                        stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <polyline points="6 9 12 15 18 9"></polyline>
+                    </svg>
+                </summary>
+                <div class="group-content">
+                    <div class="card keys-hint" style="background: rgba(55, 65, 92, 0.5); line-height: 1.6;">
+                        <div><span>Click screen to focus controls</span><kbd>Click</kbd></div>
+                        <div><span>Respawn / Reset drone</span><kbd>R</kbd></div>
+                        <div><span>Toggle motor audio mute</span><kbd>M</kbd></div>
+                        <div><span>Swap main and PiP views</span><kbd>V</kbd></div>
+                        <div><span>Return to Home (RTH)</span><kbd>H</kbd></div>
+                        <div><span>Toggle 3D flight path trail</span><kbd>T</kbd></div>
+                        <div><span>Cycle environment presets</span><kbd>W</kbd></div>
+                        <div><span>Regenerate random world</span><kbd>N</kbd></div>
+                        <div><span>Toggle fullscreen mode</span><kbd>F</kbd></div>
+                        <div><span>Toggle Settings Drawer</span><kbd>S</kbd> or <kbd>,</kbd></div>
+                        <div><span>Tilt camera gimbal up/down</span><kbd>▲</kbd> / <kbd>▼</kbd></div>
+                    </div>
+                </div>
+            </details>
+        </div>
+    </div>
+
+    <!-- Load Three.js CDN -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <!-- Three.js Sky add-on (Preetham atmospheric scattering) -->
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/objects/Sky.js"></script>
+    <!-- Extracted Javascript Script -->
+    <script type="module" src="/js/simulator.js"></script>
+</body>
+
+</html>

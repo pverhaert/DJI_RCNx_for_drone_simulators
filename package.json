@@ -1,0 +1,21 @@
+{
+    "name": "DJI_RCNx_for_drone_simulators",
+    "version": "1.0.0",
+    "author": "Patrick Vehaert",
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/pverhaert/DJI_RCNx_for_drone_simulators.git"
+    },
+    "type": "module",
+    "description": "A lightweight, high-performance Node.js application that turns your DJI RC-N1, DJI RC-N2, or DJI RC-N3 remote controller into a virtual Xbox 360 gamepad for your PC. It also features a built-in WebGL 3D flight simulator right in your browser.",
+    "main": "index.js",
+    "scripts": {
+        "start": "node index.js"
+    },
+    "dependencies": {
+        "chalk": "^5.3.0",
+        "dotenv": "^16.4.5",
+        "serialport": "^12.0.0",
+        "vigemclient": "^1.5.3"
+    }
+}
