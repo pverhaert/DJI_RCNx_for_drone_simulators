@@ -7,6 +7,7 @@ export const droneLength = 0.251;           // meters
 export const droneHeight = 0.072;           // meters
 export const droneRadius = droneWidth / 2;  // 0.181 meters
 export const droneSittingHeight = droneHeight / 2; // 0.036 meters
+export const droneCollisionRadius = 0.22;   // 0.22 meters for uniform sphere collision
 
 export const droneGroup = new THREE.Group();
 scene.add(droneGroup);
