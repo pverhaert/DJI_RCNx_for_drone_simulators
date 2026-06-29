@@ -1,6 +1,6 @@
 // Flight Kinematics and Collision Engine
 import { state, RTH_STATE, saveSettings } from './state.js';
-import { droneGroup, gimbalGroup, props, droneWidth, droneLength, droneHeight, droneRadius, droneSittingHeight } from './drone.js';
+import { droneGroup, gimbalGroup, props, droneWidth, droneLength, droneHeight, droneRadius, droneSittingHeight, droneCollisionRadius } from './drone.js';
 import { getTerrainHeight, targetGroup } from './world.js';
 import { pilotCam, droneCam, PILOT_POS } from './scene.js';
 import {
@@ -205,8 +205,8 @@ export function triggerAutoBrake(obs) {
     if (obs && obs.type === 'hollow_tunnel') {
         // For hollow tubes: push drone TOWARD the axis (radially inward) when inside,
         // or AWAY from the axis (radially outward) when outside.
-        const cosYaw = Math.cos(-obs.yaw);
-        const sinYaw = Math.sin(-obs.yaw);
+        const sinYaw = Math.sin(obs.yaw);
+        const cosYaw = Math.cos(obs.yaw);
         const dx = obs.x - state.dronePos.x;
         const dz = obs.z - state.dronePos.z;
         const localX = dx * cosYaw - dz * sinYaw; // perpendicular offset (pointing towards axis in X)
@@ -527,8 +527,8 @@ export function updatePhysics(dt, keysPressed, updateAcademyCallback) {
         if (obs.type === 'hollow_tunnel') {
             const dx = obs.x - state.dronePos.x;
             const dz = obs.z - state.dronePos.z;
-            const cosYaw = Math.cos(-obs.yaw);
-            const sinYaw = Math.sin(-obs.yaw);
+            const sinYaw = Math.sin(obs.yaw);
+            const cosYaw = Math.cos(obs.yaw);
             const localX = dx * cosYaw - dz * sinYaw;
             const localZ = dx * sinYaw + dz * cosYaw;
             if (Math.abs(localZ) < (obs.length / 2)) {
@@ -590,23 +590,23 @@ export function updatePhysics(dt, keysPressed, updateAcademyCallback) {
 
         // Collision Check
         if (obs.type === 'hollow_tunnel') {
-            const cosYaw = Math.cos(-obs.yaw);
-            const sinYaw = Math.sin(-obs.yaw);
-            const localX = dx * cosYaw - dz * sinYaw;
+            const sinYaw = Math.sin(obs.yaw);
+            const cosYaw = Math.cos(obs.yaw);
             const localZ = dx * sinYaw + dz * cosYaw;
+            const localX = dx * cosYaw - dz * sinYaw;
             const localY = state.dronePos.y - obs.groundY;
             
             // Only check wall collision when strictly inside the tube length (no entrance padding).
-            // Using + droneRadius caused the entrance rim to falsely trigger wall collisions.
+            // Using + droneCollisionRadius caused the entrance rim to falsely trigger wall collisions.
             if (Math.abs(localZ) < obs.length / 2) {
                 const distToAxis = Math.sqrt(localX * localX + localY * localY);
 
                 // Inner wall: drone inside tube, touching wall from inside → push toward axis
-                if (distToAxis > (obs.radius - droneRadius) && distToAxis <= obs.radius) {
+                if (distToAxis > (obs.radius - droneCollisionRadius) && distToAxis <= obs.radius) {
                     if (state.autoBrakeEnabled) triggerAutoBrake(obs); else triggerCrash();
                 }
                 // Outer wall: drone outside tube, touching wall from outside → push away
-                else if (distToAxis > obs.radius && distToAxis < (obs.radius + droneRadius)) {
+                else if (distToAxis > obs.radius && distToAxis < (obs.radius + droneCollisionRadius)) {
                     if (state.autoBrakeEnabled) triggerAutoBrake(obs); else triggerCrash();
                 }
 
@@ -616,10 +616,10 @@ export function updatePhysics(dt, keysPressed, updateAcademyCallback) {
                 const lft = new THREE.Vector3(1, 0, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), state.currentYaw);
                 const rgt = new THREE.Vector3(-1, 0, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), state.currentYaw);
 
-                const dFront = getDistanceToTunnel(state.dronePos, fwd, obs) - droneRadius;
-                const dBack  = getDistanceToTunnel(state.dronePos, bwd, obs) - droneRadius;
-                const dLeft  = getDistanceToTunnel(state.dronePos, lft, obs) - droneRadius;
-                const dRight = getDistanceToTunnel(state.dronePos, rgt, obs) - droneRadius;
+                const dFront = getDistanceToTunnel(state.dronePos, fwd, obs) - droneCollisionRadius;
+                const dBack  = getDistanceToTunnel(state.dronePos, bwd, obs) - droneCollisionRadius;
+                const dLeft  = getDistanceToTunnel(state.dronePos, lft, obs) - droneCollisionRadius;
+                const dRight = getDistanceToTunnel(state.dronePos, rgt, obs) - droneCollisionRadius;
 
                 if (dFront >= 0 && dFront < 12.0) { if (dFront < frontMin) frontMin = dFront; }
                 if (dBack  >= 0 && dBack  < 12.0) { if (dBack  < backMin)  backMin  = dBack;  }
@@ -645,21 +645,28 @@ export function updatePhysics(dt, keysPressed, updateAcademyCallback) {
             const localX = dx * cosYaw - dz * sinYaw;
             const localZ = dx * sinYaw + dz * cosYaw;
 
-            const relYaw = state.currentYaw - obs.yaw;
-            const halfW = (droneWidth / 2) * Math.abs(Math.cos(relYaw)) + (droneLength / 2) * Math.abs(Math.sin(relYaw));
-            const halfD = (droneWidth / 2) * Math.abs(Math.sin(relYaw)) + (droneLength / 2) * Math.abs(Math.cos(relYaw));
+            const clampedX = Math.max(-obs.w / 2, Math.min(obs.w / 2, localX));
+            const clampedZ = Math.max(-obs.d / 2, Math.min(obs.d / 2, localZ));
+            const clampedY = Math.max(obs.groundY, Math.min(obs.groundY + obsHeight, state.dronePos.y));
 
-            const insideX = Math.abs(localX) < (obs.w / 2 + halfW);
-            const insideZ = Math.abs(localZ) < (obs.d / 2 + halfD);
-            const insideY = (state.dronePos.y - droneHeight / 2) <= (obs.groundY + obsHeight) && (state.dronePos.y + droneHeight / 2) >= obs.groundY;
+            const localDx = localX - clampedX;
+            const localDz = localZ - clampedZ;
+            const dy = state.dronePos.y - clampedY;
 
-            if (insideX && insideZ && insideY) {
+            const distToSurface = Math.sqrt(localDx * localDx + localDz * localDz + dy * dy);
+
+            if (distToSurface < droneCollisionRadius) {
                 if (state.autoBrakeEnabled) triggerAutoBrake(obs); else triggerCrash();
             }
         } else {
             const topY = obs.height || (obs.groundY + 10.0);
-            const insideY = (state.dronePos.y - droneHeight / 2) <= topY && (state.dronePos.y + droneHeight / 2) >= obs.groundY;
-            if (distCenter < (radius + droneRadius) && insideY) {
+            const hDist = Math.max(0, distCenter - radius);
+            const clampedY = Math.max(obs.groundY, Math.min(topY, state.dronePos.y));
+            const vDist = Math.abs(state.dronePos.y - clampedY);
+
+            const distToSurface = Math.sqrt(hDist * hDist + vDist * vDist);
+
+            if (distToSurface < droneCollisionRadius) {
                 if (state.autoBrakeEnabled) triggerAutoBrake(obs); else triggerCrash();
             }
         }
@@ -671,8 +678,8 @@ export function updatePhysics(dt, keysPressed, updateAcademyCallback) {
 
         const obsMinY = obs.groundY;
         const obsMaxY = isBox ? (obs.groundY + obsHeight) : (obs.height || (obs.groundY + 10.0));
-        const droneMinY = state.dronePos.y - droneHeight / 2;
-        const droneMaxY = state.dronePos.y + droneHeight / 2;
+        const droneMinY = state.dronePos.y - droneCollisionRadius;
+        const droneMaxY = state.dronePos.y + droneCollisionRadius;
         const verticalOverlap = (droneMaxY >= obsMinY) && (droneMinY <= obsMaxY);
 
         if (isBox) {
@@ -697,7 +704,7 @@ export function updatePhysics(dt, keysPressed, updateAcademyCallback) {
                 const clampedZ = Math.max(-obs.d / 2, Math.min(obs.d / 2, localZ));
                 const localDx = localX - clampedX;
                 const localDz = localZ - clampedZ;
-                surfaceDist = Math.max(0, Math.sqrt(localDx * localDx + localDz * localDz) - droneRadius);
+                surfaceDist = Math.max(0, Math.sqrt(localDx * localDx + localDz * localDz) - droneCollisionRadius);
 
                 // Calculate closest point on the box boundary in world space
                 const closeWorldX = obs.x + clampedX * Math.cos(obs.yaw) - clampedZ * Math.sin(obs.yaw);
@@ -706,7 +713,7 @@ export function updatePhysics(dt, keysPressed, updateAcademyCallback) {
                 closeDz = closeWorldZ - state.dronePos.z;
             }
         } else {
-            surfaceDist = Math.max(0, distCenter - radius - droneRadius);
+            surfaceDist = Math.max(0, distCenter - radius - droneCollisionRadius);
         }
 
         const marginY = 0.5; // reduced from 4.0 to prevent false triggers when well above the bridge/obstacle
@@ -714,9 +721,9 @@ export function updatePhysics(dt, keysPressed, updateAcademyCallback) {
         let verticalMatch = false;
         if (isBox && obsHeight <= 1.0 && state.dronePos.y < obs.groundY) {
             // Underneath a thin slab/ceiling (like building floors): only match if close to underside
-            verticalMatch = (state.dronePos.y + droneHeight / 2) >= (obs.groundY - 1.5);
+            verticalMatch = (state.dronePos.y + droneCollisionRadius) >= (obs.groundY - 1.5);
         } else {
-            verticalMatch = (state.dronePos.y - droneHeight / 2) <= (obsMaxY + marginY) && (state.dronePos.y + droneHeight / 2) >= (obsMinY - marginY);
+            verticalMatch = (state.dronePos.y - droneCollisionRadius) <= (obsMaxY + marginY) && (state.dronePos.y + droneCollisionRadius) >= (obsMinY - marginY);
         }
 
         if (verticalMatch && surfaceDist < 12.0) {
@@ -960,8 +967,8 @@ export function updatePhysics(dt, keysPressed, updateAcademyCallback) {
             if (obs.type === 'hollow_tunnel') {
                 const dx = obs.x - state.dronePos.x;
                 const dz = obs.z - state.dronePos.z;
-                const cosYaw = Math.cos(-obs.yaw);
-                const sinYaw = Math.sin(-obs.yaw);
+                const sinYaw = Math.sin(obs.yaw);
+                const cosYaw = Math.cos(obs.yaw);
                 const localX = dx * cosYaw - dz * sinYaw;
                 const localY = state.dronePos.y - obs.groundY;
                 const distToAxis = Math.sqrt(localX * localX + localY * localY);
@@ -979,14 +986,14 @@ export function updatePhysics(dt, keysPressed, updateAcademyCallback) {
                 const clampedZ = Math.max(-obs.d / 2, Math.min(obs.d / 2, localZ));
                 const localDx = localX - clampedX;
                 const localDz = localZ - clampedZ;
-                const surfaceDist = Math.max(0, Math.sqrt(localDx * localDx + localDz * localDz) - droneRadius);
+                const surfaceDist = Math.max(0, Math.sqrt(localDx * localDx + localDz * localDz) - droneCollisionRadius);
                 distStr = `${surfaceDist.toFixed(2)}m to surface`;
             } else {
                 const dx = obs.x - state.dronePos.x;
                 const dz = obs.z - state.dronePos.z;
                 const distCenter = Math.sqrt(dx * dx + dz * dz);
                 const radius = obs.radius || 4.0;
-                const surfaceDist = Math.max(0, distCenter - radius - droneRadius);
+                const surfaceDist = Math.max(0, distCenter - radius - droneCollisionRadius);
                 distStr = `${surfaceDist.toFixed(2)}m to surface`;
             }
             
@@ -1022,8 +1029,8 @@ export function updatePhysics(dt, keysPressed, updateAcademyCallback) {
         const dz = obs.z - state.dronePos.z;
         let activeObsDist = Infinity;
         if (obs.type === 'hollow_tunnel') {
-            const cosYaw = Math.cos(-obs.yaw);
-            const sinYaw = Math.sin(-obs.yaw);
+            const sinYaw = Math.sin(obs.yaw);
+            const cosYaw = Math.cos(obs.yaw);
             const localX = dx * cosYaw - dz * sinYaw;
             const localY = state.dronePos.y - obs.groundY;
             const distToAxis = Math.sqrt(localX * localX + localY * localY);
@@ -1037,11 +1044,11 @@ export function updatePhysics(dt, keysPressed, updateAcademyCallback) {
             const clampedZ = Math.max(-obs.d / 2, Math.min(obs.d / 2, localZ));
             const localDx = localX - clampedX;
             const localDz = localZ - clampedZ;
-            activeObsDist = Math.max(0, Math.sqrt(localDx * localDx + localDz * localDz) - droneRadius);
+            activeObsDist = Math.max(0, Math.sqrt(localDx * localDx + localDz * localDz) - droneCollisionRadius);
         } else {
             const distCenter = Math.sqrt(dx * dx + dz * dz);
             const radius = obs.radius || 4.0;
-            activeObsDist = Math.max(0, distCenter - radius - droneRadius);
+            activeObsDist = Math.max(0, distCenter - radius - droneCollisionRadius);
         }
         if (activeObsDist > 1.0) {
             hasCorrected = true;

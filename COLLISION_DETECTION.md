@@ -15,23 +15,19 @@ De drone is gebaseerd op **echte DJI Mini-afmetingen** (ingeklapt met propellers
 | Hoogte (`droneHeight`) | onder tot boven | **0.072 m** |
 | `droneRadius` | `droneWidth / 2` | **0.181 m** |
 | `droneSittingHeight` | `droneHeight / 2` | **0.036 m** |
+| `droneCollisionRadius` | uniform sphere radius | **0.220 m** |
 
 ### Collision-representatie (huidige implementatie)
 
-De collision engine gebruikt **twee verschillende bounding volumes** afhankelijk van het obstakeltype:
+De collision engine gebruikt een **uniforme bol (bounding sphere)** met een straal van **0.22 m** (`droneCollisionRadius`) voor alle obstakel-collision checks:
 
 ```
-Voor RONDE obstakels (cylinder/sphere):
-  → Drone = cirkel met straal droneRadius = 0.181 m (XZ-vlak)
-  → Hoogte = ±droneHeight/2 = ±0.036 m rondom het middelpunt
-
-Voor RECHTHOEKIGE obstakels (box):
-  → Drone = geroteerde rechthoek (AABB in obstakels lokale ruimte)
-  → halfW = (droneWidth/2)·|cos(relYaw)| + (droneLength/2)·|sin(relYaw)|
-  → halfD = (droneWidth/2)·|sin(relYaw)| + (droneLength/2)·|cos(relYaw)|
+Voor ALLE obstakeltypes (box, cylinder, sphere, hollow_tunnel):
+  → Drone = Bounding sphere met straal droneCollisionRadius = 0.22 m
+  → Collision treedt op zodra de 3D-afstand tot het obstakel-oppervlak kleiner is dan droneCollisionRadius.
 ```
 
-> **Belangrijk**: Er is géén uniforme bolrepresentatie voor de drone. De droneRadius wordt enkel in het XZ-vlak gebruikt; verticaal wordt droneHeight/2 gebruikt.
+> **Belangrijk**: De drone wordt nu volledig in 3D gemodelleerd als een bol. Dit lost het probleem op waarbij obstakels van boven of onder door de drone heen konden clippen zonder een botsing te veroorzaken. De grond-collision gebruikt nog wel `droneSittingHeight` (0.036 m) om te zorgen dat de drone visueel netjes op zijn pootjes landt.
 
 ---
 
@@ -82,29 +78,33 @@ Auto-brake wordt opgeheven wanneer:
 
 **Obstakeldata:** `{ x, z, groundY, radius, height }`
 
-#### Collision-check (horizontaal + verticaal):
+#### Collision-check (3D sphere-to-cylinder afstand):
 
 ```
 distCenter = sqrt((obs.x - dronePos.x)^2 + (obs.z - dronePos.z)^2)
+topY       = obs.height || (obs.groundY + 10.0)
 
-insideY = (dronePos.y - droneHeight/2) <= obs.height
-        AND (dronePos.y + droneHeight/2) >= obs.groundY
+hDist      = max(0, distCenter - obs.radius)
+clampedY   = clamp(dronePos.y, obs.groundY, topY)
+vDist      = |dronePos.y - clampedY|
 
-COLLISION = distCenter < (obs.radius + droneRadius) AND insideY
+distToSurface = sqrt(hDist^2 + vDist^2)
+
+COLLISION = distToSurface < droneCollisionRadius
 ```
 
 #### Radarafstand (oppervlakte-afstand):
 
 ```
-surfaceDist = max(0, distCenter - obs.radius - droneRadius)
+surfaceDist = max(0, distCenter - obs.radius - droneCollisionRadius)
 ```
 
-**Visueel voorbeeld:**
+**Visueel voorbeeld (horizontaal):**
 ```
    [drone] <---- distCenter ----> [cilinderhart]
-           <-droneR->             <-obs.radius->
+       <-droneCR->                <-obs.radius->
 
-   Collision zodra: distCenter < obs.radius + droneRadius
+   Collision zodra 3D afstand tot dichtste punt op cilinder < droneCollisionRadius
 ```
 
 ---
@@ -120,30 +120,27 @@ surfaceDist = max(0, distCenter - obs.radius - droneRadius)
 ```
 cosYaw = cos(-obs.yaw)
 sinYaw = sin(-obs.yaw)
-dx = obs.x - dronePos.x
-dz = obs.z - dronePos.z
+dx     = obs.x - dronePos.x
+dz     = obs.z - dronePos.z
 
 localX = dx*cosYaw - dz*sinYaw    (dwars)
 localZ = dx*sinYaw + dz*cosYaw    (langs)
 ```
 
-#### Drone-bounding box in lokale ruimte (rekening houdend met yaw-verschil):
+#### Collision-check (3D sphere-to-box afstand):
 
 ```
-relYaw = currentYaw - obs.yaw
-halfW  = (droneWidth/2)*|cos(relYaw)| + (droneLength/2)*|sin(relYaw)|
-halfD  = (droneWidth/2)*|sin(relYaw)| + (droneLength/2)*|cos(relYaw)|
-```
+clampedX = clamp(localX, -obs.w/2, obs.w/2)
+clampedZ = clamp(localZ, -obs.d/2, obs.d/2)
+clampedY = clamp(dronePos.y, obs.groundY, obs.groundY + obs.h)
 
-#### Collision-check:
+localDx  = localX - clampedX
+localDz  = localZ - clampedZ
+dy       = dronePos.y - clampedY
 
-```
-insideX = |localX| < (obs.w/2 + halfW)
-insideZ = |localZ| < (obs.d/2 + halfD)
-insideY = (dronePos.y - droneHeight/2) <= (obs.groundY + obs.h)
-        AND (dronePos.y + droneHeight/2) >= obs.groundY
+distToSurface = sqrt(localDx^2 + localDz^2 + dy^2)
 
-COLLISION = insideX AND insideZ AND insideY
+COLLISION = distToSurface < droneCollisionRadius
 ```
 
 #### Radarafstand — nearest-point op box:
@@ -153,11 +150,11 @@ clampedX = clamp(localX, -obs.w/2, obs.w/2)
 clampedZ = clamp(localZ, -obs.d/2, obs.d/2)
 localDx  = localX - clampedX
 localDz  = localZ - clampedZ
-surfaceDist = max(0, sqrt(localDx^2 + localDz^2) - droneRadius)
+surfaceDist = max(0, sqrt(localDx^2 + localDz^2) - droneCollisionRadius)
 ```
 
 > **Bijzonderheid voor dunne platen (obsHeight <= 1.0 m, drone eronder):**
-> De radar-verticale match gebruikt: `(dronePos.y + droneHeight/2) >= (obs.groundY - 1.5)`.
+> De radar-verticale match gebruikt: `(dronePos.y + droneCollisionRadius) >= (obs.groundY - 1.5)`.
 > Dit vermijdt dat een brug-vloer horizontale radar triggert wanneer de drone ver eronder vliegt.
 
 ---
@@ -173,8 +170,8 @@ surfaceDist = max(0, sqrt(localDx^2 + localDz^2) - droneRadius)
 ```
 axisDir = (sin(obs.yaw), 0, cos(obs.yaw))   <- richting van de tunnel-as
 
-localX = dx*cos(-obs.yaw) - dz*sin(-obs.yaw)  (perp. tunnel-as, horizontaal)
-localZ = dx*sin(-obs.yaw) + dz*cos(-obs.yaw)  (langs tunnel-as)
+localZ = dx*sin(obs.yaw) + dz*cos(obs.yaw)  (langs tunnel-as)
+localX = dx*cos(obs.yaw) - dz*sin(obs.yaw)  (perp. tunnel-as, horizontaal)
 localY = dronePos.y - obs.groundY              (verticaal)
 ```
 
@@ -190,10 +187,10 @@ distToAxis = sqrt(localX^2 + localY^2)
 Actief als: |localZ| < obs.length / 2
 
 Binnenste-wandbotsing:
-  distToAxis > (obs.radius - droneRadius) AND distToAxis <= obs.radius
+  distToAxis > (obs.radius - droneCollisionRadius) AND distToAxis <= obs.radius
 
 Buitenste-wandbotsing:
-  distToAxis > obs.radius AND distToAxis < (obs.radius + droneRadius)
+  distToAxis > obs.radius AND distToAxis < (obs.radius + droneCollisionRadius)
 ```
 
 #### Radarafstand via ray-cylinder intersection (getDistanceToTunnel()):
@@ -219,7 +216,7 @@ t2 = (-B + sqrt(disc)) / (2*A)
 Geldige t: t > 0 en de intersectie valt binnen de tunnellengte:
   |(intersectPt - obsPos).dot(axisDir)| <= obs.length / 2
 
-radarDist = min(geldige t) - droneRadius
+radarDist = min(geldige t) - droneCollisionRadius
 ```
 
 #### Terugduwrichting bij auto-brake:
@@ -242,14 +239,20 @@ Verplaatsing = 0.5 m in perpDir (teruggeconverteerd naar wereldruimte)
 
 **Obstakeldata:** `{ x, z, groundY, radius, height }` *(geen type-veld)*
 
-Zelfde formule als cylinder:
+Zelfde formule als cylinder (3D sphere-to-cylinder afstand):
 
 ```
-distCenter  = sqrt(dx^2 + dz^2)
-insideY     = (dronePos.y - droneHeight/2) <= obs.height
-            AND (dronePos.y + droneHeight/2) >= obs.groundY
-COLLISION   = distCenter < (obs.radius + droneRadius) AND insideY
-surfaceDist = max(0, distCenter - obs.radius - droneRadius)
+distCenter = sqrt((obs.x - dronePos.x)^2 + (obs.z - dronePos.z)^2)
+topY       = obs.height || (obs.groundY + 10.0)
+
+hDist      = max(0, distCenter - obs.radius)
+clampedY   = clamp(dronePos.y, obs.groundY, topY)
+vDist      = |dronePos.y - clampedY|
+
+distToSurface = sqrt(hDist^2 + vDist^2)
+
+COLLISION = distToSurface < droneCollisionRadius
+surfaceDist = max(0, distCenter - obs.radius - droneCollisionRadius)
 ```
 
 ---
@@ -348,38 +351,18 @@ tunnelBottomY    = obs.groundY - obs.radius
 
 ## 8. Aanbevelingen voor verbeterde collision-nauwkeurigheid
 
-### Aanbeveling 1: Uniforme bolvorm voor de drone ⭐⭐⭐ (Sterk aanbevolen)
+### Aanbeveling 1: Uniforme bolvorm voor de drone ⭐⭐⭐ (GEÏMPLEMENTEERD)
 
-**Huidige situatie**: De drone gebruikt een asymmetrische bounding volume:
-- Horizontaal: `droneRadius = 0.181 m` (cirkel in XZ-vlak)
-- Verticaal: `droneHeight/2 = 0.036 m` (erg klein — slechts 3.6 cm!)
+**Status**: Volledig geïmplementeerd. 
+De drone wordt nu gemodelleerd als een 3D bol met straal `droneCollisionRadius = 0.22 m` (gedefinieerd in `drone.js` en geïmporteerd in `physics.js`) voor alle collision checks (box, cylinder/sphere, hollow_tunnel).
 
-Hierdoor kunnen objecten van boven of onder de drone erdoorheen gaan zonder botsing.
-
-**Voorstel: uniforme bol** met vaste straal vanuit het middelpunt:
-
+De collision wordt voor alle obstakeltypes berekend als:
 ```js
-// Voorgestelde waarde in drone.js:
-export const droneCollisionRadius = 0.22; // m
-// Motivatie: sqrt(0.181^2 + 0.036^2) ≈ 0.184 -> afgerond + propellerbuffer = 0.22 m
-```
-
-**Collision wordt dan voor ALLE obstakeltypes gelijk:**
-
-```
 distToSurface = distance(droneCenter, closestPointOnObstacle)
 COLLISION = distToSurface < droneCollisionRadius
 ```
 
-**Voordelen:**
-- Eén uniforme formule voor alle obstakels
-- Geen yaw-correctie meer nodig (bol draait niet mee)
-- Verticale botsingen (boven/onder) automatisch meegenomen
-- Propeller-impact realistischer
-- Holle tunnel: al deels zo geïmplementeerd (distToAxis = 2D bol)
-
-**Nadeel:**
-- Iets grotere collision-zone dan de werkelijke drone-body in smalle openingen
+Dit lost het probleem van clippende objecten van boven/onder volledig op, verbetert de collision-nauwkeurigheid, en elimineert de noodzaak voor yaw-correctie bij box-collision.
 
 ---
 
